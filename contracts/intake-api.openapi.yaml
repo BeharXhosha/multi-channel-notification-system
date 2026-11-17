@@ -1,0 +1,155 @@
+openapi: 3.0.3
+info:
+  title: intake-api
+  version: 0.1.0
+  description: |
+    Pranimi i kërkesave për njoftim. Zotëron `notification_requests`, `idempotency_keys` dhe `outbox`.
+    Përgjigjet e gabimit janë `application/problem+json` (RFC 7807).
+servers:
+  - url: http://localhost:8081
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Gjendja e shërbimit
+      responses:
+        '200':
+          description: Shërbimi është gjallë
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /v1/notifications:
+    post:
+      operationId: createNotification
+      summary: Pranon një kërkesë njoftimi (asinkron)
+      description: |
+        Ruan kërkesën dhe outbox-in në një transaksion dhe kthen `202 Accepted`.
+        I njëjti `Idempotency-Key` me trup identik kthen `200` dhe përgjigjen e parë (replay).
+        I njëjti `Idempotency-Key` me trup tjetër kthen `409 Conflict`.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: Çelës unik i gjeneruar nga klienti (UUID ose hash)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationRequest'
+            example:
+              app_id: app-123
+              recipient_id: user-456
+              type: otp
+              priority: high
+              payload:
+                subject: "Kodi juaj OTP"
+                body: "Kodi juaj është 123456. Skadon pas 5 minutash."
+      responses:
+        '202':
+          description: Pranuar — dërgimi vazhdon asinkron
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '200':
+          description: Replay — i njëjti çelës dhe trup, kthehet përgjigjja e parë
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '409':
+          description: Çelësi u përdor me trup tjetër
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+components:
+  responses:
+    Problem:
+      description: Gabim
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: intake-api
+        version:
+          type: string
+        uptime_s:
+          type: number
+    NotificationRequest:
+      type: object
+      required: [app_id, recipient_id, type, payload]
+      properties:
+        app_id:
+          type: string
+          description: Aplikacioni që kërkon njoftimin
+        recipient_id:
+          type: string
+          description: ID e marrësit (kurrë email/telefon drejtpërdrejt)
+        type:
+          type: string
+          example: otp
+          description: Lloji i njoftimit — ndikon preferencat dhe prioritetin
+        priority:
+          type: string
+          enum: [high, normal, low]
+          default: normal
+        payload:
+          type: object
+          required: [body]
+          properties:
+            subject:
+              type: string
+            body:
+              type: string
+            data:
+              type: object
+              additionalProperties: true
+              description: Të dhëna shtesë specifike për kanalin (p.sh. deep link)
+    Accepted:
+      type: object
+      required: [notification_id, status, accepted_at]
+      properties:
+        notification_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [ACCEPTED]
+        accepted_at:
+          type: string
+          format: date-time
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string

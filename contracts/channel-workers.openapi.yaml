@@ -1,0 +1,137 @@
+openapi: 3.0.3
+info:
+  title: channel-workers
+  version: 0.1.0
+  description: |
+    Punëtorët e kanaleve (email, SMS, push), retry me backoff, circuit breaker dhe rate limit.
+    Zotëron `delivery_ledger` dhe gjendjen e breaker-it. Konsumon `delivery.*`; publikon `audit.events` dhe `delivery.dead`.
+servers:
+  - url: http://localhost:8083
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Gjendja e shërbimit
+      responses:
+        '200':
+          description: Shërbimi është gjallë
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /v1/providers/status:
+    get:
+      operationId: getProvidersStatus
+      summary: Gjendja e breaker-it për çdo ofrues
+      description: Kthen gjendjen aktuale (CLOSED/OPEN/HALF_OPEN) dhe statistikat e çdo breaker-i.
+      responses:
+        '200':
+          description: Gjendja e ofruesve
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  providers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProviderStatus'
+  /v1/delivery-ledger/{delivery_id}:
+    get:
+      operationId: getDeliveryStatus
+      summary: Gjendja e një dërgimi specifik
+      parameters:
+        - name: delivery_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Gjendja e dërgimit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEntry'
+        '404':
+          $ref: '#/components/responses/Problem'
+components:
+  responses:
+    Problem:
+      description: Gabim
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: channel-workers
+        version:
+          type: string
+        uptime_s:
+          type: number
+    ProviderStatus:
+      type: object
+      required: [provider, channel, state]
+      properties:
+        provider:
+          type: string
+        channel:
+          type: string
+          enum: [email, sms, push]
+        state:
+          type: string
+          enum: [CLOSED, OPEN, HALF_OPEN]
+        failure_count:
+          type: integer
+        last_failure_at:
+          type: string
+          format: date-time
+        opens_at:
+          type: string
+          format: date-time
+          description: Kur do të hapet gjysmë-hapja (vetëm kur OPEN)
+    DeliveryEntry:
+      type: object
+      required: [delivery_id, notification_id, channel, state]
+      properties:
+        delivery_id:
+          type: string
+          description: "Format: {notification_id}:{channel}"
+        notification_id:
+          type: string
+          format: uuid
+        channel:
+          type: string
+          enum: [email, sms, push]
+        state:
+          type: string
+          enum: [SENDING, SENT, FAILED]
+        attempt:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string

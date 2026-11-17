@@ -1,0 +1,146 @@
+# Arkitektura
+
+## Parimet
+
+1. **Pranimi i shpejtë dhe i qëndrueshëm** — pas `202` kërkesa është e ruajtur dhe nuk humbet.
+2. **Gjithçka pas pranimit është asinkrone** dhe kalon nga stream-e (ADR-001).
+3. **Asnjë dyfishim** me at-least-once + marrës idempotent (ADR-002).
+4. **Izolim i dështimit të ofruesit** — breaker dhe rate limit për ofrues (ADR-003).
+5. **Çdo shërbim zotëron të dhënat e veta** (ADR-005).
+
+---
+
+## C4 · Niveli 1: Konteksti i sistemit
+
+```mermaid
+C4Context
+  title Njoftimet multi-kanal — konteksti (niveli 1)
+
+  Person(operator, "Operatori", "Shqyrton DLQ, ridërgon, shikon auditimin")
+  System_Ext(apps, "Aplikacionet klient", "Shërbime që kërkojnë të njoftojnë përdoruesit e tyre")
+  System(notif, "Njoftimet multi-kanal", "Pranon kërkesa, zgjedh kanalet, dërgon email/SMS/push, riprovon, auditim")
+  System_Ext(emailp, "Ofruesi i email-it", "SMTP / API email")
+  System_Ext(smsp, "Ofruesi i SMS-it", "API SMS (mund të bjerë)")
+  System_Ext(pushp, "Ofruesi i push-it", "FCM / APNs")
+  Person(recipient, "Marrësi", "Merr njoftimin në pajisje")
+
+  Rel(apps, notif, "Kërkon njoftim", "HTTPS + Idempotency-Key")
+  Rel(operator, notif, "Administron DLQ", "HTTPS")
+  Rel(notif, emailp, "Dërgon email", "HTTPS/SMTP")
+  Rel(notif, smsp, "Dërgon SMS", "HTTPS")
+  Rel(notif, pushp, "Dërgon push", "HTTPS")
+  Rel(emailp, recipient, "Email")
+  Rel(smsp, recipient, "SMS")
+  Rel(pushp, recipient, "Push")
+```
+
+---
+
+## C4 · Niveli 2: Kontejnerët
+
+```mermaid
+C4Container
+  title Njoftimet multi-kanal — kontejnerët (niveli 2)
+
+  System_Ext(apps, "Aplikacionet klient", "")
+  Person(operator, "Operatori", "")
+
+  System_Boundary(sys, "Njoftimet multi-kanal") {
+    Container(intake, "intake-api", "Node 22 :8081", "Pranon kërkesat, idempotencë, outbox")
+    ContainerDb(intakedb, "intake DB", "Postgres (skema intake)", "notification_requests, idempotency_keys, outbox")
+
+    ContainerQueue(streamA, "notifications.accepted", "Redis Stream", "Njoftime të pranuara për routing")
+
+    Container(router, "preference-router", "Node 22 :8082", "Preferencat e marrësit, fan-out sipas kanaleve")
+    ContainerDb(routerdb, "router DB", "Postgres (skema router)", "preferences, routing_rules")
+
+    ContainerQueue(streamD, "delivery.email / .sms / .push", "Redis Streams", "Një stream për kanal")
+
+    Container(workers, "channel-workers", "Node 22 :8083", "Punëtorë email/SMS/push, retry, breaker, rate limit")
+    ContainerDb(workerdb, "workers DB", "Postgres (skema workers)", "delivery_ledger (dedup), breaker state")
+    ContainerQueue(streamR, "delivery.retry", "Redis ZSET", "Riprovime me vonesë (score = run_at)")
+
+    ContainerQueue(streamX, "delivery.dead + audit.events", "Redis Streams", "Dështime përfundimtare dhe ngjarje auditimi")
+
+    Container(dlq, "dlq-audit", "Node 22 :8084", "DLQ, riderdhje, regjistri i auditimit")
+    ContainerDb(dlqdb, "dlq DB", "Postgres (skema dlq)", "dead_letters, audit_log (append-only)")
+  }
+
+  System_Ext(emailp, "Ofruesi email", "")
+  System_Ext(smsp, "Ofruesi SMS", "")
+  System_Ext(pushp, "Ofruesi push", "")
+
+  Rel(apps, intake, "POST /v1/notifications", "HTTPS")
+  Rel(intake, intakedb, "Shkruan kërkesë + outbox", "SQL transaksion")
+  Rel(intake, streamA, "Publikon nga outbox")
+  Rel(streamA, router, "Konsumon")
+  Rel(router, routerdb, "Lexon preferencat")
+  Rel(router, streamD, "Fan-out: një detyrë/kanal")
+  Rel(streamD, workers, "Konsumon")
+  Rel(workers, workerdb, "Rezervon çelësin para dërgimit")
+  Rel(workers, streamR, "Dështim i përkohshëm → retry me backoff")
+  Rel(streamR, workers, "Rikthehet pas backoff-it")
+  Rel(workers, emailp, "Dërgon", "HTTPS timeout 3 s")
+  Rel(workers, smsp, "Dërgon", "HTTPS timeout 3 s")
+  Rel(workers, pushp, "Dërgon", "HTTPS timeout 3 s")
+  Rel(workers, streamX, "Dështim përfundimtar / ngjarje auditimi")
+  Rel(streamX, dlq, "Konsumon")
+  Rel(dlq, dlqdb, "Shkruan")
+  Rel(operator, dlq, "GET /v1/dlq, POST riderdhje", "HTTPS")
+```
+
+---
+
+## Pse i kemi prerë shërbimet kështu
+
+Kufijtë ndjekin **arsyen e ndryshimit** dhe **profilin e ngarkesës**, jo shtresat teknike.
+
+| Prerja | Arsyeja |
+|---|---|
+| `intake-api` i ndarë | I vetmi shërbim i ekspozuar te klientët; duhet të mbetet i shpejtë (SLO-3) dhe pa varësi ofruesish. Shkallëzohet me kërkesat hyrëse |
+| `preference-router` i ndarë | Preferencat ndryshojnë nga rregulla biznesi (orë heshtjeje, opt-out), jo nga ofruesit. Fan-out është vendim, jo dërgim. Ka të dhëna personale të ndara nga punëtorët |
+| `channel-workers` të veçuar | Flet me botën e jashtme: breaker, rate limit, timeout. Shkallëzohen sipas stream-it, jo kërkesave. Ofrues i ngadaltë nuk bllokon pranimin |
+| `dlq-audit` i veçuar | Auditimi duhet të jetë append-only dhe i pavarur nga dërgimi; ka cikël jete tjetër dhe operator njerëzor |
+
+---
+
+## Pronësia e të dhënave
+
+| Shërbimi | Zotëron (vetëm ai shkruan) | Lexuesit e tjerë |
+|---|---|---|
+| `intake-api` | `notification_requests`, `idempotency_keys`, `outbox` | Asnjë drejtpërdrejt; të tjerët marrin ngjarje |
+| `preference-router` | `preferences`, `routing_rules` | Pyetet me API (`/v1/routes/resolve`), nuk lexohet drejtpërdrejt |
+| `channel-workers` | `delivery_ledger`, gjendja e breaker-it dhe token bucket | `dlq-audit` merr ngjarje, jo tabela |
+| `dlq-audit` | `dead_letters`, `audit_log` | Operatori me API |
+
+**Rregulli**: asnjë shërbim nuk lexon bazën e tjetrit. Ndryshimet publikohen si ngjarje.
+
+---
+
+## Rrjedha e një njoftimi
+
+1. Klienti bën `POST /v1/notifications` me `Idempotency-Key`. `intake-api` ruan kërkesën dhe outbox-in në një transaksion, kthen `202`.
+2. Publikusit lexon outbox dhe shkruan në `notifications.accepted`.
+3. `preference-router` merr njoftimin, zbaton preferencat dhe publikon një detyrë për secilin kanal (**fan-out**).
+4. `channel-workers` merr detyrën, **rezervon çelësin** `(notification_id, channel)` në libër, kalon nga breaker dhe rate limit, dërgon.
+5. Sukses → `SENT`. Dështim i përkohshëm → `delivery.retry` me backoff (vetëm nëse afati lejon). Dështim përfundimtar → `delivery.dead`.
+6. `dlq-audit` ruan letrat e vdekura; operatori mund t'i riderdhë.
+
+---
+
+## Retry dhe afati prej 60 s
+
+Çdo detyrë mban `deadline_at = accepted_at + 55 s`. Vonesa bazë: 1, 2, 4, 8, 16 s me *full jitter*. Riprovim planifikohet vetëm nëse `now + vonesë + 3 s ≤ deadline_at`; përndryshe shkon në DLQ. Gjendje përfundimtare garantohet brenda ≤ 58 s nga dizajni.
+
+---
+
+## Kontratat mes shërbimeve (stream events)
+
+Fusha të përbashkëta: `event_id`, `notification_id`, `occurred_at`, `schema_version`.
+
+| Stream | Fusha specifike |
+|---|---|
+| `notifications.accepted` | `app_id`, `recipient_id`, `type`, `priority`, `payload`, `accepted_at` |
+| `delivery.<channel>` | `delivery_id`, `notification_id`, `channel`, `attempt`, `deadline_at`, `payload` |
+| `delivery.dead` | `delivery_id`, `reason` (`provider_down\|deadline\|rejected\|max_attempts`), `last_error` |
+| `audit.events` | `delivery_id?`, `state` (`ACCEPTED\|ROUTED\|SENDING\|SENT\|RETRY\|DEAD`), `detail` |

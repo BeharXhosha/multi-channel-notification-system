@@ -1,0 +1,172 @@
+openapi: 3.0.3
+info:
+  title: preference-router
+  version: 0.1.0
+  description: |
+    Preferencat e marrësit dhe routing/fan-out. Zotëron `preferences` dhe `routing_rules`.
+    Konsumon `notifications.accepted`; publikon detyra në `delivery.<channel>`.
+servers:
+  - url: http://localhost:8082
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Gjendja e shërbimit
+      responses:
+        '200':
+          description: Shërbimi është gjallë
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /v1/preferences/{recipient_id}:
+    get:
+      operationId: getPreferences
+      summary: Lexon preferencat e kanalit për marrësin
+      parameters:
+        - name: recipient_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Preferencat e marrësit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+        '404':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: setPreferences
+      summary: Vendos preferencat e kanalit për marrësin
+      parameters:
+        - name: recipient_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Preferences'
+      responses:
+        '200':
+          description: Preferencat u ruajtën
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+        '400':
+          $ref: '#/components/responses/Problem'
+  /v1/routes/resolve:
+    post:
+      operationId: resolveRoutes
+      summary: Zgjedh kanalet për një njoftim (dry-run)
+      description: Kthen listën e kanaleve që do të përdoren bazuar në preferencat aktuale dhe llojin e njoftimit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipient_id, type, priority]
+              properties:
+                recipient_id:
+                  type: string
+                type:
+                  type: string
+                priority:
+                  type: string
+                  enum: [high, normal, low]
+      responses:
+        '200':
+          description: Kanalet e zgjedhura
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  channels:
+                    type: array
+                    items:
+                      type: string
+                      enum: [email, sms, push]
+        '400':
+          $ref: '#/components/responses/Problem'
+components:
+  responses:
+    Problem:
+      description: Gabim
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: preference-router
+        version:
+          type: string
+        uptime_s:
+          type: number
+    Preferences:
+      type: object
+      required: [recipient_id, channels]
+      properties:
+        recipient_id:
+          type: string
+        channels:
+          type: object
+          properties:
+            email:
+              $ref: '#/components/schemas/ChannelPref'
+            sms:
+              $ref: '#/components/schemas/ChannelPref'
+            push:
+              $ref: '#/components/schemas/ChannelPref'
+        quiet_hours:
+          type: object
+          properties:
+            start:
+              type: string
+              example: "22:00"
+            end:
+              type: string
+              example: "08:00"
+            timezone:
+              type: string
+              example: "Europe/Tirane"
+    ChannelPref:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          default: true
+        types:
+          type: array
+          description: Llojet e njoftimeve të lejuara (bosh = të gjitha)
+          items:
+            type: string
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string

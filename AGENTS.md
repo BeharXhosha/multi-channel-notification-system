@@ -1,0 +1,56 @@
+# AGENTS.md — Rregullat për agjentin e kodimit
+
+Ky skedar i thotë çdo agjenti kodimi (Claude Code, Copilot, etj.) si të punojë në këtë repo. Lexoje para se të ndryshosh ndonjë gjë.
+
+## Konteksti
+
+Shërbim njoftimesh multi-kanal (email, SMS, push). Katër shërbime të pavarura në `services/`, kontratat OpenAPI në `contracts/`, vendimet në `docs/adr/`. SLO-të janë në `docs/slo.md` dhe janë **kontrata jonë me veten**.
+
+## Struktura (mos e ndrysho pa ADR)
+
+```
+services/<emri>/server.js    # një shërbim = një dosje, pa kod të përbashkët
+contracts/<emri>.openapi.yaml
+docs/adr/NNN-titulli.md
+docs/journal/fN.md
+kontrolli/check-f1.sh
+```
+
+- Çdo shërbim zotëron të dhënat e veta. **Asnjë shërbim nuk lexon bazën e tjetrit**; komunikimi vetëm me API ose stream.
+- Emri i shërbimit `services/<emri>` = emri i kontratës `contracts/<emri>.openapi.yaml`.
+
+## Komandat
+
+- `bash scripts/dev.sh` — nis të katër shërbimet
+- `bash kontrolli/check-f1.sh` — duhet të kalojë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime
+
+## Stili
+
+- Node 22, CommonJS, `'use strict'`, **pa varësi të jashtme** deri sa një ADR të vendosë ndryshe.
+- Kodi dhe identifikuesit në **anglisht**; dokumentet, README dhe ditari në **shqip**.
+- Çdo shërbim ka `GET /health` që kthen `200` dhe `{"status":"ok","service":"<emri>",...}`. Mos e hiq kurrë.
+- Log në JSON, një rresht për ngjarje. **Kurrë** email, numër telefoni ose token push në log (vetëm ID marrësi).
+- Gabimet nga API kthehen si `application/problem+json`.
+- Commit-et: `type(shërbimi): përshkrim`, p.sh. `feat(intake-api): idempotency replay`.
+
+## Çfarë NUK guxon të ndryshosh pa kërkesë të qartë nga njeriu
+
+1. Numrat në `docs/slo.md` (99,9 %, 60 s, 0 dyfishime, 10x/1 min). Mund t'i matësh, jo t'i zbutësh.
+2. ADR-të me status `Pranuar` — shto ADR të ri që e zëvendëson (`Zëvendëson ADR-00X`), mos e redakto të vjetrin.
+3. Kontratat në `contracts/` — ndryshim që prish pajtueshmërinë kërkon rritje të `info.version` dhe shënim në ditar.
+4. Pronësinë e të dhënave te `docs/architecture.md`.
+5. `kontrolli/check-f1.sh` — mos e dobëso kontrollin për ta bërë të kalojë.
+6. Portat 8081–8084.
+
+## Rregulla të pandryshueshme të dizajnit
+
+- **Asnjë dyfishim**: çdo dërgim kalon nga libri me çelës unik `(notification_id, channel)` *para* thirrjes te ofruesi.
+- **Retry i kufizuar nga afati**: asnjë riprovim që fillon pas `accepted_at + 55 s`; shko drejtpërdrejt në DLQ.
+- **Rate limit dhe breaker janë për ofrues**, jo globalë.
+
+## Përkufizimi i "kryer"
+
+1. `bash kontrolli/check-f1.sh` pa ✗.
+2. Dokumenti përkatës është përditësuar (arkitektura, ADR, kontrata) në të njëjtin commit.
+3. Ndryshimet e rëndësishme kanë rresht në `docs/journal/`.
+4. Asnjë sekret ose çelës ofruesi në repo.

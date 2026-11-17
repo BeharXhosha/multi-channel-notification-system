@@ -1,0 +1,13 @@
+{
+  "name": "dlq-audit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dead-letter queue, riderdhje manuale dhe regjistri i auditimit",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

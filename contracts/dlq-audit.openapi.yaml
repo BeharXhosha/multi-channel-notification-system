@@ -1,0 +1,200 @@
+openapi: 3.0.3
+info:
+  title: dlq-audit
+  version: 0.1.0
+  description: |
+    Dead-letter queue, riderdhje manuale dhe regjistri i auditimit (append-only).
+    Zotëron `dead_letters` dhe `audit_log`. Konsumon `delivery.dead` dhe `audit.events`.
+servers:
+  - url: http://localhost:8084
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Gjendja e shërbimit
+      responses:
+        '200':
+          description: Shërbimi është gjallë
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /v1/dlq:
+    get:
+      operationId: listDlq
+      summary: Liston letrat e vdekura
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 500
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: reason
+          in: query
+          schema:
+            type: string
+            enum: [provider_down, deadline, rejected, max_attempts]
+      responses:
+        '200':
+          description: Lista e letrave të vdekura
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeadLetter'
+                  next_cursor:
+                    type: string
+                  total:
+                    type: integer
+  /v1/dlq/{delivery_id}/redrive:
+    post:
+      operationId: redriveDeadLetter
+      summary: Ridërgon një letër të vdekur
+      description: E publikon sërish në stream-in e duhur të kanalit. Rregullon `deadline_at` me 60 s nga tani.
+      parameters:
+        - name: delivery_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Ridërgimi u pranua
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  delivery_id:
+                    type: string
+                  status:
+                    type: string
+                    enum: [REDRIVING]
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          description: Letra tashmë është ridërguar ose ka arritur gjendjen përfundimtare
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/audit/notifications/{notification_id}:
+    get:
+      operationId: getAuditTrail
+      summary: Regjistri i auditimit për një njoftim
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ngjarjet e auditimit të renditura kronologjikisht
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notification_id:
+                    type: string
+                    format: uuid
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+        '404':
+          $ref: '#/components/responses/Problem'
+components:
+  responses:
+    Problem:
+      description: Gabim
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: dlq-audit
+        version:
+          type: string
+        uptime_s:
+          type: number
+        dlq_depth:
+          type: integer
+          description: Numri aktual i letrave të vdekura të pa-ridërgura
+    DeadLetter:
+      type: object
+      required: [delivery_id, notification_id, channel, reason, dead_at]
+      properties:
+        delivery_id:
+          type: string
+        notification_id:
+          type: string
+          format: uuid
+        channel:
+          type: string
+          enum: [email, sms, push]
+        reason:
+          type: string
+          enum: [provider_down, deadline, rejected, max_attempts]
+        last_error:
+          type: string
+        attempt:
+          type: integer
+        dead_at:
+          type: string
+          format: date-time
+        redriven_at:
+          type: string
+          format: date-time
+    AuditEvent:
+      type: object
+      required: [event_id, state, occurred_at]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        delivery_id:
+          type: string
+        state:
+          type: string
+          enum: [ACCEPTED, ROUTED, SENDING, SENT, RETRY, DEAD]
+        detail:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        schema_version:
+          type: string
+          example: "1"
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string

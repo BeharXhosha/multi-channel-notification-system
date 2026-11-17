@@ -1,0 +1,13 @@
+{
+  "name": "intake-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pranimi i kërkesave për njoftim",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

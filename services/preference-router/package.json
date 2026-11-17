@@ -1,0 +1,13 @@
+{
+  "name": "preference-router",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Preferencat e marrësit dhe routing/fan-out",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
