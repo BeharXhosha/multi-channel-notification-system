@@ -1,0 +1,93 @@
+# Njoftimet multi-kanal · F2
+# Nisja: docker compose up --build
+# Fjalëkalimet këtu janë vetëm për zhvillim lokal; nuk përdoren askund tjetër.
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres_dev
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # -h 127.0.0.1: gjatë init.sql Postgres dëgjon vetëm socket-in lokal, kështu që TCP bëhet gati vetëm pas init-it
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  fake-provider:
+    build: ./tools/fake-provider
+    environment:
+      PORT: "8090"
+    ports:
+      - "8090:8090"
+
+  intake-api:
+    build: ./services/intake-api
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://intake:intake_dev@postgres:5432/intake
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  preference-router:
+    build: ./services/preference-router
+    environment:
+      PORT: "8082"
+      DATABASE_URL: postgres://router:router_dev@postgres:5432/router
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  channel-workers:
+    build: ./services/channel-workers
+    environment:
+      PORT: "8083"
+      DATABASE_URL: postgres://workers:workers_dev@postgres:5432/workers
+      REDIS_URL: redis://redis:6379
+      PROVIDER_URL: http://fake-provider:8090
+      # "off" vetëm për matjen "para idempotencës" te chaos/redeliver.sh
+      LEDGER_DEDUP: ${LEDGER_DEDUP:-on}
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      fake-provider: { condition: service_healthy }
+
+  dlq-audit:
+    build: ./services/dlq-audit
+    environment:
+      PORT: "8084"
+      DATABASE_URL: postgres://dlq:dlq_dev@postgres:5432/dlq
+      REDIS_URL: redis://redis:6379
+      CHANNEL_WORKERS_URL: http://channel-workers:8083
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+volumes:
+  redis-data:
+  pg-data:

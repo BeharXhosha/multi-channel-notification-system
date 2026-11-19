@@ -1,0 +1,21 @@
+{
+  "$id": "delivery.dead.v1",
+  "title": "delivery.dead",
+  "description": "Prodhuesi: channel-workers. Konsumuesi: dlq-audit. Mban recipient_id dhe payload që riderdhja të jetë e mundur.",
+  "type": "object",
+  "required": ["event_id", "notification_id", "occurred_at", "schema_version", "delivery_id", "channel", "reason", "attempt", "recipient_id", "payload"],
+  "properties": {
+    "event_id": { "type": "string" },
+    "notification_id": { "type": "string", "format": "uuid" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "schema_version": { "type": "string", "enum": ["1"] },
+    "delivery_id": { "type": "string" },
+    "channel": { "type": "string", "enum": ["email", "sms", "push"] },
+    "reason": { "type": "string", "enum": ["provider_down", "deadline", "rejected", "max_attempts"] },
+    "last_error": { "type": ["string", "null"] },
+    "attempt": { "type": "integer", "minimum": 1 },
+    "recipient_id": { "type": "string" },
+    "type": { "type": ["string", "null"] },
+    "payload": { "type": "object" }
+  }
+}

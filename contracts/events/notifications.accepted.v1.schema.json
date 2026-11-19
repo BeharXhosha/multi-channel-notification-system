@@ -1,0 +1,35 @@
+{
+  "$id": "notifications.accepted.v1",
+  "title": "notifications.accepted",
+  "description": "Prodhuesi: intake-api (nga outbox). Konsumuesi: preference-router.",
+  "type": "object",
+  "required": ["event_id", "notification_id", "occurred_at", "schema_version", "app_id", "recipient_id", "type", "priority", "payload", "accepted_at"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "notification_id": { "type": "string", "format": "uuid" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "schema_version": { "type": "string", "enum": ["1"] },
+    "app_id": { "type": "string" },
+    "recipient_id": { "type": "string" },
+    "type": { "type": "string" },
+    "priority": { "type": "string", "enum": ["high", "normal", "low"] },
+    "payload": {
+      "type": "object",
+      "required": ["body"],
+      "properties": { "subject": { "type": "string" }, "body": { "type": "string" }, "data": { "type": "object" } }
+    },
+    "accepted_at": { "type": "string", "format": "date-time" }
+  },
+  "examples": [{
+    "event_id": "6f1c2a9e-3b7d-4d2a-9a51-0d3e2b8c4f10",
+    "notification_id": "6f1c2a9e-3b7d-4d2a-9a51-0d3e2b8c4f10",
+    "occurred_at": "2026-11-19T10:00:00.000Z",
+    "schema_version": "1",
+    "app_id": "app-123",
+    "recipient_id": "user-456",
+    "type": "otp",
+    "priority": "high",
+    "payload": { "subject": "Kodi juaj OTP", "body": "Kodi juaj është 123456." },
+    "accepted_at": "2026-11-19T10:00:00.000Z"
+  }]
+}

@@ -1,17 +1,38 @@
 'use strict';
-// dlq-audit — Dead-letter queue, riderdhje manuale dhe regjistri i auditimit (append-only)
-// SKELET F1: /health funksional; endpoints të tjerë kthen 501. F2: dead_letters + audit_log në Postgres.
+// dlq-audit — DLQ, riderdhje dhe regjistri i auditimit
+// Konsumues idempotent: event_id ruhet te processed_events NË TË NJËJTIN transaksion me efektin; XACK vetëm pas COMMIT.
+// Riderdhja bën thirrje sinkrone te channel-workers (timeout 500 ms) që të mos riderdhet diçka tashmë SENT.
 
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Pool } = require('pg');
+const Redis = require('ioredis');
+const { startConsumer } = require('./consumer');
+const { fetchLedger, LedgerUnavailable } = require('./ledger-client');
 
 const SERVICE = 'dlq-audit';
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const PORT = Number(process.env.PORT || 8084);
+const DATABASE_URL = process.env.DATABASE_URL || 'postgres://dlq:dlq_dev@localhost:5432/dlq';
+const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
+const CHANNEL_WORKERS_URL = process.env.CHANNEL_WORKERS_URL || 'http://localhost:8083';
+const REDRIVE_DEADLINE_MS = 60 * 1000;
+const STREAM_MAXLEN = '100000';
+const GROUP = 'dlq-audit';
+const REASONS = ['provider_down', 'deadline', 'rejected', 'max_attempts'];
 const startedAt = Date.now();
+
+const stats = { audit_written: 0, dead_written: 0, duplicates_skipped: 0, redriven: 0, db_ready: false };
 
 function log(event, fields = {}) {
   console.log(JSON.stringify({ ts: new Date().toISOString(), service: SERVICE, event, ...fields }));
 }
+
+const pool = new Pool({ connectionString: DATABASE_URL, max: 10 });
+pool.on('error', (err) => log('db_pool_error', { error: err.message }));
+const redis = new Redis(REDIS_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
+redis.on('error', (err) => log('redis_error', { error: err.message }));
 
 function send(res, status, body, type = 'application/json') {
   const data = JSON.stringify(body);
@@ -23,7 +44,111 @@ function problem(res, status, title, detail) {
   send(res, status, { type: 'about:blank', title, status, detail }, 'application/problem+json');
 }
 
-const server = http.createServer((req, res) => {
+// ---------- konsumuesi idempotent ----------
+async function onEvent(evt, msg) {
+  if (!evt.event_id || !evt.notification_id) throw new Error('event without event_id/notification_id');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const fresh = await client.query(
+      'INSERT INTO processed_events (event_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING event_id', [evt.event_id]);
+    if (fresh.rowCount === 0) {
+      // 0 rreshta = dublikatë: asnjë efekt, vetëm ack
+      await client.query('ROLLBACK');
+      stats.duplicates_skipped++;
+      log('duplicate_skipped', { stream: msg.stream, event_id: evt.event_id });
+      return;
+    }
+    if (msg.stream === 'delivery.dead') {
+      await client.query(
+        `INSERT INTO dead_letters (delivery_id, notification_id, channel, reason, last_error, attempt, recipient_id, type, payload, dead_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (delivery_id) DO UPDATE SET reason = EXCLUDED.reason, last_error = EXCLUDED.last_error,
+           attempt = EXCLUDED.attempt, dead_at = EXCLUDED.dead_at, redriven_at = NULL`,
+        [evt.delivery_id, evt.notification_id, evt.channel, REASONS.includes(evt.reason) ? evt.reason : 'max_attempts',
+          evt.last_error, evt.attempt || 1, evt.recipient_id, evt.type, evt.payload, evt.occurred_at]);
+      stats.dead_written++;
+    } else {
+      await client.query(
+        `INSERT INTO audit_log (event_id, notification_id, delivery_id, state, detail, occurred_at)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [evt.event_id, evt.notification_id, evt.delivery_id || null, evt.state, evt.detail || null, evt.occurred_at]);
+      stats.audit_written++;
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ---------- riderdhja ----------
+async function redrive(deliveryId) {
+  const { rows } = await pool.query('SELECT * FROM dead_letters WHERE delivery_id = $1', [deliveryId]);
+  const dl = rows[0];
+  if (!dl) return { status: 404, detail: 'unknown delivery_id' };
+  if (dl.redriven_at) return { status: 409, detail: 'already redriven' };
+
+  // Thirrje sinkrone: operatori pret përgjigjen, dhe ne nuk lexojmë bazën e channel-workers (ADR-005)
+  let entry;
+  try {
+    entry = await fetchLedger(CHANNEL_WORKERS_URL, deliveryId, { log });
+  } catch (err) {
+    if (err instanceof LedgerUnavailable) return { status: 503, detail: `channel-workers unavailable: ${err.message}` };
+    throw err;
+  }
+  if (entry && entry.state === 'SENT') return { status: 409, detail: 'delivery already SENT, not redriving' };
+
+  const n = dl.redrive_count + 1;
+  const evt = {
+    event_id: `${deliveryId}:redrive:${n}`,
+    notification_id: dl.notification_id,
+    occurred_at: new Date().toISOString(),
+    schema_version: '1',
+    delivery_id: deliveryId,
+    channel: dl.channel,
+    attempt: dl.attempt + 1,
+    deadline_at: new Date(Date.now() + REDRIVE_DEADLINE_MS).toISOString(),
+    recipient_id: dl.recipient_id,
+    type: dl.type,
+    payload: dl.payload,
+    redrive: true,
+  };
+  await redis.xadd(`delivery.${dl.channel}`, 'MAXLEN', '~', STREAM_MAXLEN, '*', 'event_id', evt.event_id, 'data', JSON.stringify(evt));
+  await pool.query('UPDATE dead_letters SET redriven_at = now(), redrive_count = $2 WHERE delivery_id = $1', [deliveryId, n]);
+  stats.redriven++;
+  log('redriven', { delivery_id: deliveryId, ledger_state: entry ? entry.state : 'none' });
+  return { status: 202, body: { delivery_id: deliveryId, status: 'REDRIVING' } };
+}
+
+async function migrate() {
+  const sql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+  for (let i = 1; ; i++) {
+    try {
+      await pool.query(sql);
+      stats.db_ready = true;
+      log('db_ready');
+      return;
+    } catch (err) {
+      log('db_not_ready', { attempt: i, error: err.message });
+      await new Promise((r) => setTimeout(r, Math.min(5000, 500 * i)));
+    }
+  }
+}
+
+async function dlqDepth() {
+  try {
+    const { rows } = await pool.query('SELECT count(*)::int AS n FROM dead_letters WHERE redriven_at IS NULL');
+    return rows[0].n;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- HTTP ----------
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
   if (req.method === 'GET' && url.pathname === '/health') {
@@ -32,24 +157,64 @@ const server = http.createServer((req, res) => {
       service: SERVICE,
       version: VERSION,
       uptime_s: Math.round((Date.now() - startedAt) / 1000),
-      dlq_depth: 0,
+      db: stats.db_ready ? 'up' : 'down',
+      redis: redis.status === 'ready' ? 'up' : 'down',
+      dlq_depth: stats.db_ready ? await dlqDepth() : null,
+      stats: { ...stats, db_ready: undefined, ...consumer.counters },
     });
   }
 
-  const known =
-    url.pathname === '/v1/dlq' ||
-    /^\/v1\/dlq\/[^/]+\/redrive$/.test(url.pathname) ||
-    /^\/v1\/audit\/notifications\/[^/]+$/.test(url.pathname);
+  try {
+    if (req.method === 'GET' && url.pathname === '/v1/dlq') {
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 50));
+      const reason = url.searchParams.get('reason');
+      if (reason && !REASONS.includes(reason)) return problem(res, 400, 'Bad Request', 'unknown reason');
+      const params = [limit];
+      let where = '';
+      if (reason) { params.push(reason); where = 'WHERE reason = $2'; }
+      const { rows } = await pool.query(
+        `SELECT delivery_id, notification_id, channel, reason, last_error, attempt, dead_at, redriven_at
+         FROM dead_letters ${where} ORDER BY dead_at DESC LIMIT $1`, params);
+      const total = await pool.query(`SELECT count(*)::int AS n FROM dead_letters ${where}`, params.slice(1));
+      return send(res, 200, { items: rows, next_cursor: null, total: total.rows[0].n });
+    }
 
-  if (known) {
-    return problem(res, 501, 'Not Implemented', 'Skeleton F1 — implementation in F2');
+    const rd = url.pathname.match(/^\/v1\/dlq\/([^/]+)\/redrive$/);
+    if (req.method === 'POST' && rd) {
+      const r = await redrive(decodeURIComponent(rd[1]));
+      if (r.status === 202) return send(res, 202, r.body);
+      const titles = { 404: 'Not Found', 409: 'Conflict', 503: 'Service Unavailable' };
+      return problem(res, r.status, titles[r.status], r.detail);
+    }
+
+    const au = url.pathname.match(/^\/v1\/audit\/notifications\/([^/]+)$/);
+    if (req.method === 'GET' && au) {
+      const id = decodeURIComponent(au[1]);
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return problem(res, 404, 'Not Found', 'unknown notification_id');
+      const { rows } = await pool.query(
+        `SELECT event_id, delivery_id, state, detail, occurred_at FROM audit_log
+         WHERE notification_id = $1 ORDER BY occurred_at, id`, [id]);
+      if (!rows.length) return problem(res, 404, 'Not Found', 'unknown notification_id');
+      return send(res, 200, { notification_id: id, events: rows.map((r) => ({ ...r, schema_version: '1' })) });
+    }
+  } catch (err) {
+    log('request_failed', { path: url.pathname, error: err.message });
+    return problem(res, 503, 'Service Unavailable', 'dependency unavailable');
   }
 
   return problem(res, 404, 'Not Found', `${req.method} ${url.pathname}`);
 });
 
 server.listen(PORT, () => log('listening', { port: PORT }));
+const consumer = startConsumer({
+  redis, streams: ['delivery.dead', 'audit.events'], group: GROUP, handler: onEvent, log, minIdleMs: 10000,
+});
+migrate();
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, () => server.close(() => process.exit(0)));
+  process.on(sig, () => {
+    consumer.stop();
+    server.close(() => Promise.allSettled([pool.end(), redis.quit()]).then(() => process.exit(0)));
+    setTimeout(() => process.exit(0), 3000).unref();
+  });
 }

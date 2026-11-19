@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: dlq-audit
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Dead-letter queue, riderdhje manuale dhe regjistri i auditimit (append-only).
     Zotëron `dead_letters` dhe `audit_log`. Konsumon `delivery.dead` dhe `audit.events`.
@@ -172,7 +172,8 @@ components:
       properties:
         event_id:
           type: string
-          format: uuid
+          description: "Deterministik, p.sh. {delivery_id}:SENT:{attempt}. Ndryshuar në 0.2.0: më parë format uuid."
+          example: "6f1c2a9e-3b7d-4d2a-9a51-0d3e2b8c4f10:sms:SENT:1"
         delivery_id:
           type: string
         state:

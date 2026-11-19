@@ -1,0 +1,16 @@
+{
+  "$id": "audit.events.v1",
+  "title": "audit.events",
+  "description": "Prodhuesit: intake-api (nga outbox), preference-router, channel-workers. Konsumuesi: dlq-audit.",
+  "type": "object",
+  "required": ["event_id", "notification_id", "occurred_at", "schema_version", "state"],
+  "properties": {
+    "event_id": { "type": "string" },
+    "notification_id": { "type": "string", "format": "uuid" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "schema_version": { "type": "string", "enum": ["1"] },
+    "delivery_id": { "type": ["string", "null"] },
+    "state": { "type": "string", "enum": ["ACCEPTED", "ROUTED", "SENDING", "SENT", "RETRY", "DEAD"] },
+    "detail": { "type": ["string", "null"] }
+  }
+}

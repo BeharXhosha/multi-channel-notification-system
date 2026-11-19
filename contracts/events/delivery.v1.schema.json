@@ -1,0 +1,34 @@
+{
+  "$id": "delivery.v1",
+  "title": "delivery.email | delivery.sms | delivery.push",
+  "description": "Prodhuesit: preference-router (fan-out), dlq-audit (riderdhje). Konsumuesi: channel-workers.",
+  "type": "object",
+  "required": ["event_id", "notification_id", "occurred_at", "schema_version", "delivery_id", "channel", "attempt", "deadline_at", "recipient_id", "payload"],
+  "properties": {
+    "event_id": { "type": "string" },
+    "notification_id": { "type": "string", "format": "uuid" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "schema_version": { "type": "string", "enum": ["1"] },
+    "delivery_id": { "type": "string", "pattern": "^[0-9a-f-]{36}:(email|sms|push)$" },
+    "channel": { "type": "string", "enum": ["email", "sms", "push"] },
+    "attempt": { "type": "integer", "minimum": 1 },
+    "deadline_at": { "type": "string", "format": "date-time" },
+    "recipient_id": { "type": "string" },
+    "type": { "type": "string" },
+    "payload": { "type": "object", "required": ["body"] },
+    "redrive": { "type": "boolean" }
+  },
+  "examples": [{
+    "event_id": "6f1c2a9e-3b7d-4d2a-9a51-0d3e2b8c4f10:sms",
+    "notification_id": "6f1c2a9e-3b7d-4d2a-9a51-0d3e2b8c4f10",
+    "occurred_at": "2026-11-19T10:00:00.400Z",
+    "schema_version": "1",
+    "delivery_id": "6f1c2a9e-3b7d-4d2a-9a51-0d3e2b8c4f10:sms",
+    "channel": "sms",
+    "attempt": 1,
+    "deadline_at": "2026-11-19T10:00:55.000Z",
+    "recipient_id": "user-456",
+    "type": "otp",
+    "payload": { "body": "Kodi juaj është 123456." }
+  }]
+}

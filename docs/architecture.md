@@ -130,6 +130,12 @@ Kufijtë ndjekin **arsyen e ndryshimit** dhe **profilin e ngarkesës**, jo shtre
 
 ---
 
+## Gjendja e implementimit (F2)
+
+Rrjedha më lart punon e plotë me `docker compose up`. Ndryshe nga dizajni: retry-i në F2 bëhet me `XAUTOCLAIM` çdo 5 s (jo ende me `delivery.retry` ZSET dhe backoff me jitter), dhe breaker/rate limit mungojnë — vijnë në F5. Detajet: [`communication.md`](communication.md) · "Gjendja në F2".
+
+---
+
 ## Retry dhe afati prej 60 s
 
 Çdo detyrë mban `deadline_at = accepted_at + 55 s`. Vonesa bazë: 1, 2, 4, 8, 16 s me *full jitter*. Riprovim planifikohet vetëm nëse `now + vonesë + 3 s ≤ deadline_at`; përndryshe shkon në DLQ. Gjendje përfundimtare garantohet brenda ≤ 58 s nga dizajni.

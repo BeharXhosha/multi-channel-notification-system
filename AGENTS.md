@@ -10,10 +10,18 @@ Shërbim njoftimesh multi-kanal (email, SMS, push). Katër shërbime të pavarur
 
 ```
 services/<emri>/server.js    # një shërbim = një dosje, pa kod të përbashkët
+services/<emri>/schema.sql   # tabelat që zotëron shërbimi (krijohen në nisje)
 contracts/<emri>.openapi.yaml
+contracts/events/<ngjarja>.vN.schema.json   # kontratat e ngjarjeve
+tests/contract/*.test.js     # contract tests (node:test)
+tools/fake-provider/         # ofrues i rremë, jo shërbim i sistemit
+chaos/                       # injektim dështimesh (SLO-2)
+scripts/demo/                # demot për videon
+infra/postgres/init.sql      # bazat dhe përdoruesit (ADR-005)
+compose.yaml
 docs/adr/NNN-titulli.md
 docs/journal/fN.md
-kontrolli/check-f1.sh
+kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 ```
 
 - Çdo shërbim zotëron të dhënat e veta. **Asnjë shërbim nuk lexon bazën e tjetrit**; komunikimi vetëm me API ose stream.
@@ -21,12 +29,14 @@ kontrolli/check-f1.sh
 
 ## Komandat
 
-- `bash scripts/dev.sh` — nis të katër shërbimet
-- `bash kontrolli/check-f1.sh` — duhet të kalojë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime
+- `docker compose up --build -d --wait` — nis broker-in, Postgres, ofruesin e rremë dhe të katër shërbimet
+- `bash scripts/dev.sh` — nis shërbimet lokalisht pa Docker (vetëm `/health`; kërkon `npm install` në çdo shërbim)
+- `npm test` — contract tests; duhet të kalojnë para çdo commit-i që prek ngjarjet ose kontratat
+- `bash kontrolli/check-f1.sh` dhe `bash kontrolli/check-f2.sh` — duhet të kalojnë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime (`check-f1.sh` kërkon portat 8081–8084 të lira: `docker compose down` më parë)
 
 ## Stili
 
-- Node 22, CommonJS, `'use strict'`, **pa varësi të jashtme** deri sa një ADR të vendosë ndryshe.
+- Node 22, CommonJS, `'use strict'`, **pa varësi të jashtme** deri sa një ADR të vendosë ndryshe. ADR-007 lejon vetëm `pg` dhe `ioredis`; testet me `node:test`.
 - Kodi dhe identifikuesit në **anglisht**; dokumentet, README dhe ditari në **shqip**.
 - Çdo shërbim ka `GET /health` që kthen `200` dhe `{"status":"ok","service":"<emri>",...}`. Mos e hiq kurrë.
 - Log në JSON, një rresht për ngjarje. **Kurrë** email, numër telefoni ose token push në log (vetëm ID marrësi).
