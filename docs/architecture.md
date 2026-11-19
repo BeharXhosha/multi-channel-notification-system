@@ -7,6 +7,7 @@
 3. **Asnjë dyfishim** me at-least-once + marrës idempotent (ADR-002).
 4. **Izolim i dështimit të ofruesit** — breaker dhe rate limit për ofrues (ADR-003).
 5. **Çdo shërbim zotëron të dhënat e veta** (ADR-005).
+6. **Thirrje HTTP vetëm në skaje, ngjarje për gjithçka pas pranimit** (ADR-006). Harta e plotë: [`communication.md`](communication.md).
 
 ---
 
@@ -86,6 +87,7 @@ C4Container
   Rel(workers, streamX, "Dështim përfundimtar / ngjarje auditimi")
   Rel(streamX, dlq, "Konsumon")
   Rel(dlq, dlqdb, "Shkruan")
+  Rel(dlq, workers, "GET /v1/delivery-ledger/{id} para riderdhjes", "HTTP timeout 500 ms")
   Rel(operator, dlq, "GET /v1/dlq, POST riderdhje", "HTTPS")
 ```
 

@@ -35,6 +35,7 @@ Kërkon **Node 22+**. `dev.sh` nis 4 shërbimet te portat 8081–8084. `check-f1
 ## Dokumentet
 
 - [`docs/architecture.md`](docs/architecture.md) — C4 niveli 1 dhe 2, pronësia e të dhënave
+- [`docs/communication.md`](docs/communication.md) — harta e komunikimit: thirrje vs ngjarje, timeout, retry, idempotenca
 - [`docs/slo.md`](docs/slo.md) — SLO-të me numra dhe si matën
 - [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (5 ADR)
 - [`docs/risks.md`](docs/risks.md) — rreziqet (9 rreziqe)
