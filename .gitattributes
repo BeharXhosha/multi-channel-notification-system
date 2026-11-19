@@ -1,0 +1,4 @@
+# Skriptet bash dhe skedarët që hyjnë në kontejnerë Linux mbeten me LF edhe në Windows
+*.sh   text eol=lf
+*.sql  text eol=lf
+Dockerfile text eol=lf
