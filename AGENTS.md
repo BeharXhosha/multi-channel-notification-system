@@ -15,6 +15,7 @@ contracts/<emri>.openapi.yaml
 contracts/events/<ngjarja>.vN.schema.json   # kontratat e ngjarjeve
 tests/contract/*.test.js     # contract tests (node:test)
 tools/fake-provider/         # ofrues i rremë, jo shërbim i sistemit
+tools/demo-ui/               # paneli i demove në browser (npm run demo, :8099), jo shërbim i sistemit
 chaos/                       # injektim dështimesh (SLO-2)
 scripts/demo/                # demot për videon
 infra/postgres/init.sql      # bazat dhe përdoruesit (ADR-005)

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paneli i demove · F2</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1b1f24; --muted: #5d6673; --line: #dfe3e8;
+    --ok: #1f8a4c; --ok-bg: #e7f6ed; --bad: #c93a3a; --bad-bg: #fdecec; --warn: #a86400; --warn-bg: #fff4e0;
+    --accent: #2f5bd3; --accent-bg: #eaf0ff; --code-bg: #f1f3f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+  header h1 { font-size: 19px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .pill { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); white-space: nowrap; }
+  .pill::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #aab; vertical-align: 1px; }
+  .pill.up::before { background: var(--ok); } .pill.down { border-color: #f1b5b5; background: var(--bad-bg); } .pill.down::before { background: var(--bad); }
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 24px 40px; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .metric { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; transition: background .4s; }
+  .metric .k { font-size: 12.5px; color: var(--muted); }
+  .metric .v { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .metric .h { font-size: 12px; color: var(--muted); }
+  .metric.flash { background: #fff8cf; }
+  .metric.good .v { color: var(--ok); } .metric.bad .v { color: var(--bad); } .metric.warn .v { color: var(--warn); }
+  nav.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  nav.tabs button { border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; border-radius: 8px; font: inherit; cursor: pointer; }
+  nav.tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  section.demo { display: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+  section.demo.active { display: block; }
+  section.demo h2 { margin: 0 0 4px; font-size: 21px; }
+  .why { color: var(--muted); margin: 0 0 14px; max-width: 860px; }
+  .grid { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 18px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .steps { display: flex; flex-direction: column; gap: 8px; }
+  .step { display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px 12px; font: inherit; cursor: pointer; color: var(--ink); }
+  .step:hover { border-color: var(--accent); background: var(--accent-bg); }
+  .step:disabled { opacity: .55; cursor: wait; }
+  .step .n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 650; font-size: 13px; }
+  .step.done .n { background: var(--ok); }
+  .step b { display: block; font-weight: 600; }
+  .step small { color: var(--muted); }
+  .out { background: #fbfcfd; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-height: 260px; max-height: 520px; overflow: auto; }
+  .out .empty { color: var(--muted); }
+  .out .blk { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--line); }
+  .out .blk:last-child { border-bottom: 0; }
+  .out .title { font-weight: 600; margin-bottom: 4px; }
+  .line { font-size: 14px; padding: 2px 8px; border-radius: 6px; margin: 2px 0; white-space: pre-wrap; word-break: break-word; }
+  .line.ok { background: var(--ok-bg); color: #145c33; }
+  .line.bad { background: var(--bad-bg); color: #8f2222; }
+  .line.code { background: var(--code-bg); font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .line.info { color: var(--ink); }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .verdict { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-bg); color: #1d3b8f; }
+  /* arkitektura */
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 14px; }
+  .node { border: 2px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 120px; text-align: center; background: #fff; flex: none; }
+  .node b { display: block; } .node small { color: var(--muted); }
+  .node.up { border-color: var(--ok); } .node.down { border-color: var(--bad); background: var(--bad-bg); }
+  .node.broker { background: #fff7e8; border-style: dashed; }
+  .arrow { color: var(--muted); font-size: 18px; text-align: center; flex: 1 1 0; min-width: 70px; max-width: 170px; line-height: 1.1; }
+  .arrow code { display: block; font-size: 11.5px; color: var(--accent); line-height: 1.3; }
+  .arrow small { display: block; font-size: 12px; }
+  table.ev { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.ev th, table.ev td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  table.ev th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  table.ev code { font-size: 12.5px; }
+  .ideas { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 14px; }
+  .idea { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .idea b { display: block; margin-bottom: 2px; }
+  .idea span { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Njoftimet multi-kanal · F2 Komunikimi</h1>
+    <div class="sub">Paneli i demove — çdo buton bën thirrje reale te sistemi që punon në Docker</div>
+  </div>
+  <div class="pills" id="pills"></div>
+</header>
+
+<main>
+  <div class="metrics">
+    <div class="metric" id="m-unique"><div class="k">Ofruesi · dërgime unike</div><div class="v">–</div><div class="h">mesazhe që arritën te marrësi</div></div>
+    <div class="metric" id="m-dup"><div class="k">Ofruesi · dyfishime</div><div class="v">–</div><div class="h">duhet të jetë gjithmonë 0</div></div>
+    <div class="metric" id="m-lag"><div class="k">Redis · në pritje</div><div class="v">–</div><div class="h" id="m-lag-h">email / sms / push</div></div>
+    <div class="metric" id="m-outbox"><div class="k">Outbox · pa publikuar</div><div class="v">–</div><div class="h">rreshta te baza e intake-api</div></div>
+    <div class="metric" id="m-sup"><div class="k">Libri · dublikata të ndaluara</div><div class="v">–</div><div class="h">duplicate_suppressed</div></div>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="arch" class="active">0 · Arkitektura</button>
+    <button data-tab="d1">1 · Dy herë → një efekt</button>
+    <button data-tab="d2">2 · Konsumuesi poshtë</button>
+    <button data-tab="d3">3 · Kontrata e prishur</button>
+    <button data-tab="d4">4 · Broker-i poshtë (outbox)</button>
+  </nav>
+
+  <!-- 0 · Arkitektura -->
+  <section class="demo active" id="arch">
+    <h2>Si flasin shërbimet</h2>
+    <p class="why">Katër shërbime, secili me bazën e vet. Rrjedha kryesore është <b>asinkrone</b> përmes broker-it (Redis Streams). Ka edhe një thirrje <b>sinkrone</b> HTTP me timeout.</p>
+    <div class="flow">
+      <div class="node" data-svc="intake-api"><b>intake-api</b><small>:8081 · pranon</small></div>
+      <div class="arrow">→<code>notifications.<wbr>accepted</code></div>
+      <div class="node" data-svc="preference-router"><b>preference-router</b><small>:8082 · zgjedh kanalet</small></div>
+      <div class="arrow">→<code>delivery.&lt;kanal&gt;</code></div>
+      <div class="node" data-svc="channel-workers"><b>channel-workers</b><small>:8083 · dërgon</small></div>
+      <div class="arrow">→<code>audit.events<br>delivery.dead</code></div>
+      <div class="node" data-svc="dlq-audit"><b>dlq-audit</b><small>:8084 · DLQ + auditim</small></div>
+    </div>
+    <div class="flow">
+      <div class="node broker" data-svc="redis"><b>Redis Streams</b><small>broker-i (kutia postare)</small></div>
+      <div class="arrow" style="max-width:300px"><small>sinkrone: dlq-audit → channel-workers</small><code>HTTP GET /v1/delivery-ledger<br>timeout 500 ms · 2 riprovime</code></div>
+      <div class="node" data-svc="fake-provider"><b>fake-provider</b><small>:8090 · "SMS/email" i rremë</small></div>
+    </div>
+    <table class="ev">
+      <tr><th>Ngjarja</th><th>Prodhuesi</th><th>Konsumuesi</th><th>Skema</th></tr>
+      <tr><td><code>notifications.accepted</code></td><td>intake-api (përmes outbox)</td><td>preference-router</td><td><code>notifications.accepted.v1.schema.json</code></td></tr>
+      <tr><td><code>delivery.email / sms / push</code></td><td>preference-router</td><td>channel-workers</td><td><code>delivery.v1.schema.json</code></td></tr>
+      <tr><td><code>delivery.dead</code></td><td>channel-workers</td><td>dlq-audit</td><td><code>delivery.dead.v1.schema.json</code></td></tr>
+      <tr><td><code>audit.events</code></td><td>të tre</td><td>dlq-audit</td><td><code>audit.events.v1.schema.json</code></td></tr>
+    </table>
+    <div class="ideas">
+      <div class="idea"><b>Outbox</b><span>Kërkesa dhe ngjarja ruhen në NJË transaksion. Pastaj një relay e çon ngjarjen te Redis.</span></div>
+      <div class="idea"><b>Konsumues idempotent</b><span>Libri i dërgimeve ka çelës unik delivery_id dhe shkruhet PARA thirrjes te ofruesi.</span></div>
+      <div class="idea"><b>At-least-once</b><span>XACK vetëm pas suksesit. Mesazhi pa XACK mbetet në Redis dhe riprovohet.</span></div>
+    </div>
+  </section>
+
+  <!-- 1 · Duplikati -->
+  <section class="demo" id="d1">
+    <h2>1 · I njëjti mesazh dy herë → një efekt</h2>
+    <p class="why">Aplikacioni s'e di nëse kërkesa arriti dhe e dërgon përsëri; ose broker-i e dorëzon të njëjtin mesazh dy herë. Marrësi duhet ta marrë <b>një herë</b>.</p>
+    <div class="grid">
+      <div class="steps">
+        <button class="step" data-action="demo1-send"><span class="n">1</span><span><b>Dërgo një njoftim</b><small>me një Idempotency-Key të ri</small></span></button>
+        <button class="step" data-action="demo1-again"><span class="n">2</span><span><b>Dërgoje përsëri me të njëjtin çelës</b><small>pritet 200 + i njëjti ID, 1 rresht në bazë</small></span></button>
+        <button class="step" data-action="demo1-redeliver"><span class="n">3</span><span><b>Fut të njëjtën ngjarje 2× në Redis</b><small>si ridorëzim nga broker-i</small></span></button>
+        <button class="step" data-action="demo1-audit"><span class="n">4</span><span><b>Shiko historinë e njoftimit</b><small>ACCEPTED → ROUTED → SENT</small></span></button>
+      </div>
+      <div class="out" data-out></div>
+    </div>
+    <div class="verdict">Pse punon: (a) çelësi i idempotencës ruhet në bazë, kërkesa e dytë merr përgjigjen e parë; (b) channel-workers shkruan në librin e dërgimeve (çelës unik <code>delivery_id</code>) para se të thërrasë ofruesin, dublikata ndalet aty.</div>
+  </section>
+
+  <!-- 2 · Konsumuesi poshtë -->
+  <section class="demo" id="d2">
+    <h2>2 · Konsumuesi poshtë → asgjë nuk humbet</h2>
+    <p class="why">Shërbimi që dërgon SMS/email rrëzohet ose riniset ndërsa vijnë kërkesa. Mesazhet duhet të presin dhe të dërgohen kur kthehet.</p>
+    <div class="grid">
+      <div class="steps">
+        <button class="step" data-action="demo2-stop"><span class="n">1</span><span><b>Ndal channel-workers</b><small>shiko pikën e kuqe lart</small></span></button>
+        <button class="step" data-action="demo2-send"><span class="n">2</span><span><b>Dërgo 10 njoftime</b><small>klienti merr 202, mesazhet presin në Redis</small></span></button>
+        <button class="step" data-action="demo2-start"><span class="n">3</span><span><b>Rinis channel-workers</b><small>pritet 20 dërgime, 0 dyfishime, 0 në pritje</small></span></button>
+      </div>
+      <div class="out" data-out></div>
+    </div>
+    <div class="verdict">Pse punon: konsumuesi jep <code>XACK</code> vetëm pasi dërgimi ka sukses. Mesazhet pa XACK mbeten në Redis; <code>XAUTOCLAIM</code> i merr ato të një konsumuesi të rrëzuar.</div>
+  </section>
+
+  <!-- 3 · Kontrata -->
+  <section class="demo" id="d3">
+    <h2>3 · Contract test-i dështon kur prishet kontrata</h2>
+    <p class="why">Prodhuesi dhe konsumuesi janë marrë vesh për formën e ngjarjes (skema JSON). Nëse dikush ndryshon një fushë, testi duhet ta kapë para se të arrijë në prodhim.</p>
+    <div class="grid">
+      <div class="steps">
+        <button class="step" data-action="demo3-test"><span class="n">1</span><span><b>Ekzekuto contract tests</b><small>pritet 12 ✔</small></span></button>
+        <button class="step" data-action="demo3-break"><span class="n">2</span><span><b>Prish kontratën</b><small>recipient_id → recipientId te intake-api</small></span></button>
+        <button class="step" data-action="demo3-test"><span class="n">3</span><span><b>Ekzekuto testet përsëri</b><small>pritet ✖ "$.recipient_id: required"</small></span></button>
+        <button class="step" data-action="demo3-restore"><span class="n">4</span><span><b>Rikthe kodin</b><small>(bëhet vetë edhe kur mbyll panelin)</small></span></button>
+      </div>
+      <div class="out" data-out></div>
+    </div>
+    <div class="verdict">Pse ka rëndësi: gabimi kapet nga një test në kompjuter, jo nga përdoruesit. Testet lexojnë skemat te <code>contracts/events/</code> dhe OpenAPI-n te <code>contracts/</code>.</div>
+  </section>
+
+  <!-- 4 · Outbox -->
+  <section class="demo" id="d4">
+    <h2>4 · Broker-i poshtë → outbox-i nuk humb asgjë</h2>
+    <p class="why">Redis bie. intake-api duhet të vazhdojë t'i pranojë kërkesat dhe t'i publikojë kur Redis kthehet.</p>
+    <div class="grid">
+      <div class="steps">
+        <button class="step" data-action="demo4-stop"><span class="n">1</span><span><b>Ndal Redis</b><small>broker-i poshtë</small></span></button>
+        <button class="step" data-action="demo4-send"><span class="n">2</span><span><b>Dërgo 5 njoftime</b><small>202; 10 rreshta presin te outbox</small></span></button>
+        <button class="step" data-action="demo4-start"><span class="n">3</span><span><b>Rinis Redis</b><small>outbox 0, 10 dërgime, 0 dyfishime</small></span></button>
+      </div>
+      <div class="out" data-out></div>
+    </div>
+    <div class="verdict">Pse punon: kërkesa dhe ngjarja ruhen në të njëjtin transaksion te Postgres (tabela <code>outbox</code>). Relay-i i publikon kur Redis është gati; konsumuesit idempotentë e bëjnë ripublikimin të sigurt.</div>
+  </section>
+</main>
+
+<script>
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+  // skedat
+  $$('#tabs button').forEach((b) => b.addEventListener('click', () => {
+    $$('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
+    $$('section.demo').forEach((s) => s.classList.toggle('active', s.id === b.dataset.tab));
+  }));
+
+  // veprimet
+  let busy = false;
+  $$('.step').forEach((btn) => btn.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    const section = btn.closest('section');
+    const out = $('[data-out]', section);
+    $$('.step').forEach((b) => (b.disabled = true));
+    const blk = document.createElement('div');
+    blk.className = 'blk';
+    blk.innerHTML = `<div class="title"><span class="spinner"></span>${$('b', btn).textContent}</div>`;
+    out.querySelector('.empty')?.remove();
+    out.appendChild(blk);
+    out.scrollTop = out.scrollHeight;
+    try {
+      const res = await fetch(`/api/action/${btn.dataset.action}`, { method: 'POST' });
+      const data = await res.json();
+      blk.innerHTML = `<div class="title">${$('b', btn).textContent}</div>`;
+      for (const l of data.lines || []) {
+        const d = document.createElement('div');
+        d.className = `line ${l.kind}`;
+        d.textContent = l.text;
+        blk.appendChild(d);
+      }
+      btn.classList.add('done');
+    } catch (e) {
+      blk.innerHTML = `<div class="line bad">Paneli nuk u përgjigj: ${e.message}</div>`;
+    } finally {
+      $$('.step').forEach((b) => (b.disabled = false));
+      busy = false;
+      out.scrollTop = out.scrollHeight;
+      poll();
+    }
+  }));
+  $$('[data-out]').forEach((o) => (o.innerHTML = '<div class="empty">Shtyp hapat me radhë. Rezultatet shfaqen këtu.</div>'));
+
+  // gjendja live
+  const prev = {};
+  function setMetric(id, value, cls) {
+    const el = $(`#${id}`);
+    const v = value === null || value === undefined ? '–' : String(value);
+    if (prev[id] !== undefined && prev[id] !== v) {
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 600);
+    }
+    prev[id] = v;
+    $('.v', el).textContent = v;
+    el.classList.remove('good', 'bad', 'warn');
+    if (cls) el.classList.add(cls);
+  }
+
+  async function poll() {
+    let s;
+    try { s = await (await fetch('/api/status')).json(); } catch { return; }
+    $('#pills').innerHTML = Object.entries(s.services)
+      .map(([k, up]) => `<span class="pill ${up ? 'up' : 'down'}">${k}</span>`).join('');
+    $$('.node[data-svc]').forEach((n) => {
+      const up = s.services[n.dataset.svc];
+      n.classList.toggle('up', !!up);
+      n.classList.toggle('down', !up);
+    });
+    const p = s.provider || {};
+    setMetric('m-unique', p.unique);
+    setMetric('m-dup', p.duplicates, p.duplicates > 0 ? 'bad' : p.duplicates === 0 ? 'good' : '');
+    if (s.lag) {
+      const v = ['delivery.email', 'delivery.sms', 'delivery.push'].map((k) => (s.lag[k] ? s.lag[k].lag + s.lag[k].pending : 0));
+      const total = v.reduce((a, b) => a + b, 0);
+      setMetric('m-lag', total, total > 0 ? 'warn' : 'good');
+      $('#m-lag-h').textContent = `email ${v[0]} · sms ${v[1]} · push ${v[2]}`;
+    } else {
+      setMetric('m-lag', null);
+      $('#m-lag-h').textContent = 'Redis nuk arrihet';
+    }
+    setMetric('m-outbox', s.outbox_pending, s.outbox_pending > 0 ? 'warn' : s.outbox_pending === 0 ? 'good' : '');
+    setMetric('m-sup', s.duplicate_suppressed);
+  }
+  poll();
+  setInterval(poll, 1500);
+</script>
+</body>
+</html>

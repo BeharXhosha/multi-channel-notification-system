@@ -38,6 +38,7 @@ curl localhost:8084/v1/audit/notifications/<notification_id>
 | Komanda | Çka tregon |
 |---|---|
 | `npm run setup` | `npm ci` në çdo shërbim (duhet për `check-f1.sh` dhe `scripts/dev.sh`) |
+| `npm run demo` | **Paneli i demove** në browser: http://localhost:8099 — të njëjtat prova si `scripts/demo/`, me butona dhe numra live (për videon) |
 | `npm test` | Contract tests (ngjarjet + thirrja `GET /v1/delivery-ledger`), pa Docker |
 | `bash scripts/demo/1-duplicate.sh` | I njëjti mesazh dy herë → një efekt (HTTP dhe broker) |
 | `bash scripts/demo/2-consumer-down.sh` | Ndal konsumuesin, dërgo, rinise → asgjë nuk humbet |

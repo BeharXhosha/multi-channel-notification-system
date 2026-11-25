@@ -4,6 +4,7 @@
   "description": "Njoftimet multi-kanal — skriptet e repos (testet e kontratave). Shërbimet kanë package.json të vetin.",
   "scripts": {
     "setup": "node -e \"for(const d of require('fs').readdirSync('services'))require('child_process').execSync('npm ci',{cwd:'services/'+d,stdio:'inherit'})\"",
+    "demo": "node tools/demo-ui/server.js",
     "test": "node --test tests/contract/*.test.js",
     "test:contract": "node --test tests/contract/*.test.js"
   },
