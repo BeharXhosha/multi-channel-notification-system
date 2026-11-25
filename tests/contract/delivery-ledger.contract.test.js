@@ -16,7 +16,8 @@ const { parseDeliveryEntry, fetchLedger, LedgerUnavailable, TIMEOUT_MS } = requi
 
 // Lexon nga OpenAPI vetëm atë që na duhet: required dhe enum-et e DeliveryEntry (pa parser YAML, ADR-007)
 function deliveryEntryContract() {
-  const yaml = fs.readFileSync(path.join(root, 'contracts', 'channel-workers.openapi.yaml'), 'utf8');
+  // Git në Windows mund ta nxjerrë YAML-in me CRLF: normalizohet në LF para kërkimit
+  const yaml = fs.readFileSync(path.join(root, 'contracts', 'channel-workers.openapi.yaml'), 'utf8').replace(/\r\n/g, '\n');
   const block = yaml.split(/\n {4}DeliveryEntry:\n/)[1].split(/\n {4}\S/)[0];
   const required = block.match(/required: \[([^\]]+)\]/)[1].split(',').map((s) => s.trim());
   const enumOf = (field) => {
