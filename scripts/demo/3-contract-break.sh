@@ -11,7 +11,7 @@ cp "$F" "$F.bak"
 trap 'mv -f "$F.bak" "$F"; echo "== $F u rikthye"' EXIT
 
 echo "== 1. Testet me kontratën e saktë"
-npm test --silent 2>&1 | grep -E '^(✔|✖|ℹ (pass|fail))'
+node --test --test-reporter=spec tests/contract/*.test.js 2>&1 | grep -E '^(✔|✖|ℹ (pass|fail))'
 pause
 
 echo "== 2. Prish kontratën: recipient_id → recipientId te $F"
@@ -20,4 +20,4 @@ grep -n 'recipientId' "$F"
 pause
 
 echo "== 3. Testet tani"
-npm test --silent 2>&1 | grep -E '^(✔|✖)|recipient_id|ℹ (pass|fail)' | head -20
+node --test --test-reporter=spec tests/contract/*.test.js 2>&1 | grep -E '^(✔|✖)|recipient_id|ℹ (pass|fail)' | head -20

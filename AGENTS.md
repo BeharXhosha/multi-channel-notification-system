@@ -32,7 +32,7 @@ kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 - `docker compose up --build -d --wait` — nis broker-in, Postgres, ofruesin e rremë dhe të katër shërbimet
 - `bash scripts/dev.sh` — nis shërbimet lokalisht pa Docker (vetëm `/health`; kërkon `npm install` në çdo shërbim)
 - `npm test` — contract tests; duhet të kalojnë para çdo commit-i që prek ngjarjet ose kontratat
-- `bash kontrolli/check-f1.sh` dhe `bash kontrolli/check-f2.sh` — duhet të kalojnë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime (`check-f1.sh` kërkon portat 8081–8084 të lira: `docker compose down` më parë)
+- `bash kontrolli/check-f1.sh` dhe `bash kontrolli/check-f2.sh` — duhet të kalojnë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime (`check-f1.sh` kërkon portat 8081–8084 të lira: `docker compose down` më parë, dhe varësitë e shërbimeve: `npm run setup`)
 
 ## Stili
 

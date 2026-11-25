@@ -23,6 +23,8 @@ bash kontrolli/check-f2.sh
 
 Kërkon **Docker** (Compose v2) dhe **Node 22+** për skriptet. `compose.yaml` nis Redis (broker-i), Postgres (katër baza, një për shërbim), ofruesin e rremë dhe 4 shërbimet te portat 8081–8084. Ndalja: `docker compose down` (`-v` fshin edhe të dhënat).
 
+Për `bash kontrolli/check-f1.sh` (nis shërbimet pa Docker) instaloni një herë varësitë e shërbimeve: `npm run setup` (bën `npm ci` në çdo `services/*`).
+
 ## Provo
 
 ```bash
@@ -35,6 +37,7 @@ curl localhost:8084/v1/audit/notifications/<notification_id>
 
 | Komanda | Çka tregon |
 |---|---|
+| `npm run setup` | `npm ci` në çdo shërbim (duhet për `check-f1.sh` dhe `scripts/dev.sh`) |
 | `npm test` | Contract tests (ngjarjet + thirrja `GET /v1/delivery-ledger`), pa Docker |
 | `bash scripts/demo/1-duplicate.sh` | I njëjti mesazh dy herë → një efekt (HTTP dhe broker) |
 | `bash scripts/demo/2-consumer-down.sh` | Ndal konsumuesin, dërgo, rinise → asgjë nuk humbet |

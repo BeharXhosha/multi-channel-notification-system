@@ -66,9 +66,12 @@ test('çdo state i kontratës njihet nga konsumuesi', () => {
 
 test('klienti ndalet pas timeout-it 500 ms dhe 2 riprovimeve', async () => {
   let calls = 0;
+  // AbortSignal.timeout() përdor një timer unref: pa këtë timer "keepAlive", Node mbaron event loop-in
+  // para se të skadojë timeout-i dhe testi anulohet (cancelledByParent).
   const hang = (url, { signal }) => new Promise((_, reject) => {
     calls++;
-    signal.addEventListener('abort', () => reject(signal.reason));
+    const keepAlive = setTimeout(() => {}, 10 * TIMEOUT_MS);
+    signal.addEventListener('abort', () => { clearTimeout(keepAlive); reject(signal.reason); });
   });
   const t0 = Date.now();
   await assert.rejects(fetchLedger('http://cw', row.delivery_id, { fetchImpl: hang }), LedgerUnavailable);
