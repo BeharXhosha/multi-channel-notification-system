@@ -1,6 +1,7 @@
 'use strict';
 // Paneli i demove për videon: të njëjtat prova si scripts/demo/*.sh, por me butona në browser.
 // Nisja (nga rrënja e repos, pasi `docker compose up -d --wait`):  npm run demo  →  http://localhost:8099
+// F3 (Kubernetes, pas `bash scripts/deploy-kind.sh`):                                    →  http://localhost:8099/k8s
 // Nuk është shërbim i sistemit: thërret API-të publike (8081–8084, 8090) dhe `docker compose` si skriptet.
 // Pa varësi të jashtme (vetëm Node 22).
 
@@ -9,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
+const k8s = require('./k8s');
 
 const PORT = Number(process.env.DEMO_PORT || 8099);
 const ROOT = path.join(__dirname, '..', '..');
@@ -343,6 +345,8 @@ const server = http.createServer(async (req, res) => {
     res.end(data);
   };
 
+  if (await k8s.handle(req, res, url, json)) return undefined;
+
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     return res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
@@ -366,7 +370,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Paneli i demove: http://localhost:${PORT}  (Ctrl+C për ta ndalur)`);
+  console.log(`Paneli i demove: http://localhost:${PORT}  ·  F3 Kubernetes: http://localhost:${PORT}/k8s  (Ctrl+C për ta ndalur)`);
 });
 
 // Kontrata rikthehet gjithmonë, edhe kur paneli ndalet me Ctrl+C

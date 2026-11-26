@@ -1,0 +1,139 @@
+# postgres · një instancë, katër baza (ADR-005). Recreate: PVC-ja ReadWriteOnce nuk ndahet mes dy pod-eve.
+# init.sql është kopje e infra/postgres/init.sql (scripts/deploy-kind.sh kontrollon që janë të njëjta).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: notif
+data:
+  init.sql: |
+    -- Një instancë Postgres, katër baza, katër përdorues (ADR-005).
+    -- Çdo përdorues lidhet vetëm me bazën e vet: CONNECT hiqet nga PUBLIC.
+    -- Fjalëkalimet janë vetëm për zhvillim lokal.
+
+    CREATE USER intake  WITH PASSWORD 'intake_dev';
+    CREATE USER router  WITH PASSWORD 'router_dev';
+    CREATE USER workers WITH PASSWORD 'workers_dev';
+    CREATE USER dlq     WITH PASSWORD 'dlq_dev';
+
+    CREATE DATABASE intake  OWNER intake;
+    CREATE DATABASE router  OWNER router;
+    CREATE DATABASE workers OWNER workers;
+    CREATE DATABASE dlq     OWNER dlq;
+
+    REVOKE CONNECT ON DATABASE intake  FROM PUBLIC;
+    REVOKE CONNECT ON DATABASE router  FROM PUBLIC;
+    REVOKE CONNECT ON DATABASE workers FROM PUBLIC;
+    REVOKE CONNECT ON DATABASE dlq     FROM PUBLIC;
+
+    GRANT CONNECT ON DATABASE intake  TO intake;
+    GRANT CONNECT ON DATABASE router  TO router;
+    GRANT CONNECT ON DATABASE workers TO workers;
+    GRANT CONNECT ON DATABASE dlq     TO dlq;
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: notif
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: notif
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: notif
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70                 # përdoruesi "postgres" në imazhin alpine
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:16.16-alpine3.24
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: notif-db, key: postgres-password }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          # -h 127.0.0.1: gjatë init.sql Postgres dëgjon vetëm socket-in, kështu TCP bëhet gati vetëm pas init-it
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 3
+            timeoutSeconds: 2
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-data
+        - name: init
+          configMap:
+            name: postgres-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: notif
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

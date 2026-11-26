@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F3 · Kubernetes</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1b1f24; --muted: #5d6673; --line: #dfe3e8;
+    --ok: #1f8a4c; --ok-bg: #e7f6ed; --bad: #c93a3a; --bad-bg: #fdecec; --warn: #a86400; --warn-bg: #fff4e0;
+    --accent: #2f5bd3; --accent-bg: #eaf0ff; --code-bg: #f1f3f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; }
+  header h1 { font-size: 19px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header a { color: var(--accent); text-decoration: none; font-size: 14px; }
+  .pill { margin-left: auto; font-size: 12.5px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); }
+  .pill.ok { background: var(--ok-bg); color: #145c33; border-color: #bfe3cc; }
+  .pill.bad { background: var(--bad-bg); color: #8f2222; border-color: #f1b5b5; }
+  main { max-width: 1280px; margin: 0 auto; padding: 18px 24px 40px; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .metric { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .metric .k { font-size: 12.5px; color: var(--muted); }
+  .metric .v { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .metric .h { font-size: 12px; color: var(--muted); }
+  .metric.good .v { color: var(--ok); } .metric.bad .v { color: var(--bad); }
+  .grid { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; }
+  .card p.why { color: var(--muted); margin: 0 0 10px; font-size: 13.5px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  button { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 7px 12px; border-radius: 8px; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button.danger { background: #fff; color: var(--bad); border-color: #e7a9a9; }
+  button:disabled { opacity: .5; cursor: wait; }
+  select, input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  input { width: 90px; }
+  label { font-size: 13.5px; color: var(--muted); }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  td.name { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  tr.group td { background: #f8f9fb; font-weight: 600; font-size: 13px; color: var(--muted); }
+  tr.new td { animation: fresh 2.5s ease-out; }
+  @keyframes fresh { from { background: #fff3b0; } to { background: transparent; } }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); vertical-align: 0; }
+  .dot.on { background: var(--ok); }
+  .st-Terminating { color: var(--warn); } .st-Running { color: var(--ok); }
+  .restarts-bad { color: var(--bad); font-weight: 700; }
+  .tag { font-size: 11.5px; padding: 1px 6px; border-radius: 6px; background: var(--bad-bg); color: #8f2222; margin-left: 6px; }
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--line); padding-top: 6px; }
+  .bar { flex: 1; display: flex; flex-direction: column-reverse; min-width: 3px; }
+  .bar .ok { background: #7cc79a; } .bar .bad { background: var(--bad); }
+  .chart-legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .chart-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
+  .chart-legend .l-ok::before { background: #7cc79a; } .chart-legend .l-bad::before { background: var(--bad); }
+  .events { max-height: 300px; overflow: auto; font-size: 13.5px; }
+  .ev { padding: 3px 8px; border-radius: 6px; margin: 2px 0; }
+  .ev .t { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  .ev.ok { background: var(--ok-bg); } .ev.bad { background: var(--bad-bg); } .ev.code { background: var(--code-bg); font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .eps { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ep { font-size: 12.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); font-family: ui-monospace, Consolas, monospace; }
+  .ep.on { background: var(--ok-bg); border-color: #bfe3cc; } .ep.off { background: var(--bad-bg); border-color: #f1b5b5; }
+  .err { background: var(--bad-bg); color: #8f2222; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>F3 · Kontejnerë + Kubernetes</h1>
+    <div class="sub" id="sub">namespace <code>notif</code></div>
+  </div>
+  <a href="/">← Paneli F2 (Docker Compose)</a>
+  <span class="pill" id="kpill">kubectl …</span>
+</header>
+
+<main>
+  <div class="err" id="err"></div>
+
+  <div class="metrics">
+    <div class="metric" id="m-sent"><div class="k">Kërkesa të dërguara</div><div class="v">–</div><div class="h" id="m-rate">ngarkesa nuk po punon</div></div>
+    <div class="metric" id="m-ok"><div class="k">Përgjigje 2xx</div><div class="v">–</div><div class="h">kërkesa të suksesshme</div></div>
+    <div class="metric" id="m-5xx"><div class="k">Gabime 5xx</div><div class="v">–</div><div class="h">serveri ktheu gabim</div></div>
+    <div class="metric" id="m-conn"><div class="k">Gabime lidhjeje</div><div class="v">–</div><div class="h">refused / reset / timeout</div></div>
+    <div class="metric" id="m-pods"><div class="k">intake-api gati</div><div class="v">–</div><div class="h" id="m-img">imazhi</div></div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>A · Rolling update: ndrysho një variabël</h2>
+        <p class="why">Nis ngarkesën, pas 5 s <code>kubectl set env … RELEASE=…</code>. Pod-et zëvendësohen një nga një; asnjë kërkesë nuk duhet të dështojë.</p>
+        <div class="row">
+          <label>Deployment</label>
+          <select id="dep"><option value="intake-api">intake-api</option><option value="all">të katër shërbimet</option></select>
+          <label>kërkesa/s</label><input id="rps" type="number" value="100" min="10" max="400">
+        </div>
+        <div class="row"><button data-action="rolling-env">Nis rolling update (variabël)</button></div>
+      </div>
+
+      <div class="card">
+        <h2>B · Rolling update: imazh i ri</h2>
+        <p class="why">Ndërron imazhin <code>notif/…:0.3.0 ⇄ 0.3.1</code>. Ndërtojeni më parë: <code>bash scripts/deploy-kind.sh image 0.3.1</code>. Versioni duket te <code>/health</code>.</p>
+        <div class="row"><label>tag</label><input id="tag" placeholder="auto"><button data-action="rolling-image">Nis rolling update (imazh)</button></div>
+      </div>
+
+      <div class="card">
+        <h2>C · Readiness: shërbimi nuk është gati</h2>
+        <p class="why">Postgres ndalet → <code>/ready</code> kthen 503 → pod-et bëhen jo-gati dhe hiqen nga Service-i. Liveness (<code>/health</code>) nuk varet nga DB: RESTARTS mbetet 0.</p>
+        <div class="row"><button class="danger" data-action="pg-stop">Ndal Postgres</button><button class="secondary" data-action="pg-start">Rikthe Postgres</button></div>
+        <div style="margin-top:8px"><label>Endpoints të Service-it intake-api:</label><div class="eps" id="eps"></div></div>
+      </div>
+
+      <div class="card">
+        <h2>D · Krahasim: konfigurim naiv</h2>
+        <p class="why">Heq përkohësisht readinessProbe, preStop dhe drain-in te intake-api. Pastaj provoni A me 200 kërkesa/s: shfaqen gabime. Rikthejeni pas provës.</p>
+        <div class="row"><button class="danger" data-action="naive-on">Konfigurim naiv</button><button class="secondary" data-action="naive-off">Rikthe konfigurimin F3</button></div>
+      </div>
+
+      <div class="card">
+        <h2>Ngjarjet</h2>
+        <div class="events" id="events"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Ngarkesa për sekondë</h2>
+        <div class="chart" id="chart"></div>
+        <div class="chart-legend"><span class="l-ok">2xx</span><span class="l-bad">5xx + gabime lidhjeje</span><span id="chart-sum"></span></div>
+      </div>
+      <div class="card">
+        <h2>Pod-et <span style="font-weight:400;color:var(--muted);font-size:13px">(kubectl get pods, live)</span></h2>
+        <table>
+          <thead><tr><th></th><th>POD</th><th>STATUS</th><th>RESTARTS</th><th>IMAZHI</th><th>RELEASE</th><th>MOSHA</th></tr></thead>
+          <tbody id="pods"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  const seen = new Set();
+  let first = true;
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  function setMetric(id, v, cls) {
+    const el = $('#' + id);
+    el.querySelector('.v').textContent = v === null || v === undefined ? '–' : v;
+    el.classList.remove('good', 'bad');
+    if (cls) el.classList.add(cls);
+  }
+
+  function render(s) {
+    $('#sub').innerHTML = `namespace <code>${esc(s.namespace)}</code> · intake-api nga laptopi: <code>${esc(s.url)}</code>`;
+    const pill = $('#kpill');
+    pill.textContent = s.kubectl_error ? 'kubectl: gabim' : 'kubectl: lidhur';
+    pill.className = 'pill ' + (s.kubectl_error ? 'bad' : 'ok');
+    const err = $('#err');
+    err.style.display = s.kubectl_error ? 'block' : 'none';
+    if (s.kubectl_error) err.textContent = `kubectl nuk përgjigjet (${s.kubectl_error}). A është nisur cluster-i? bash scripts/deploy-kind.sh`;
+
+    // ngarkesa
+    const tl = (s.load && s.load.timeline) || [];
+    const tot = tl.reduce((a, x) => ({ sent: a.sent + x.sent, ok: a.ok + x.ok, s5xx: a.s5xx + x.s5xx, err: a.err + x.err }), { sent: 0, ok: 0, s5xx: 0, err: 0 });
+    const sum = s.load && s.load.summary;
+    const v = sum ? { sent: sum.sent, ok: sum.ok_2xx, s5xx: sum.server_5xx, err: sum.conn_errors + sum.lost } : tot;
+    setMetric('m-sent', s.load ? v.sent : null);
+    setMetric('m-ok', s.load ? v.ok : null, s.load ? 'good' : '');
+    setMetric('m-5xx', s.load ? v.s5xx : null, s.load ? (v.s5xx ? 'bad' : 'good') : '');
+    setMetric('m-conn', s.load ? v.err : null, s.load ? (v.err ? 'bad' : 'good') : '');
+    $('#m-rate').textContent = s.load ? (s.load.running ? `${s.load.rps} kërkesa/s · po punon…` : `${s.load.rps} kërkesa/s · përfundoi`) : 'ngarkesa nuk po punon';
+
+    const max = Math.max(10, ...tl.map((x) => x.sent));
+    const bars = tl.slice(-90).map((x) => {
+      const bad = x.s5xx + x.err;
+      return `<div class="bar" title="t=${x.t}s: ${x.ok} ok, ${bad} gabime"><div class="ok" style="height:${(x.ok / max) * 110}px"></div><div class="bad" style="height:${bad ? Math.max(3, (bad / max) * 110) : 0}px"></div></div>`;
+    }).join('');
+    $('#chart').innerHTML = bars || '<div style="color:var(--muted);align-self:center;margin:auto">Shtyp A ose B për të nisur ngarkesën</div>';
+    $('#chart-sum').textContent = tl.length ? `${tl.length} s` : '';
+
+    // deployment-et
+    const intake = (s.deployments || []).find((d) => d.name === 'intake-api');
+    setMetric('m-pods', intake ? `${intake.ready}/${intake.desired}` : null, intake ? (intake.ready >= intake.desired ? 'good' : 'bad') : '');
+    $('#m-img').innerHTML = intake ? `${esc(intake.image)}${intake.naive ? '<span class="tag">naiv</span>' : ''}` : 'imazhi';
+
+    // endpoints
+    $('#eps').innerHTML = (s.endpoints || []).map((e) =>
+      `<span class="ep ${e.ready ? 'on' : 'off'}" title="${esc(e.pod || '')}">${esc(e.ip)} ${e.ready ? 'gati' : e.terminating ? 'po ndalet' : 'jo gati'}</span>`).join('') || '<span class="ep off">asnjë</span>';
+
+    // pod-et
+    let html = ''; let app = '';
+    for (const p of s.pods || []) {
+      if (p.app !== app) { app = p.app; html += `<tr class="group"><td colspan="7">${esc(app)}</td></tr>`; }
+      const isNew = !first && !seen.has(p.name);
+      seen.add(p.name);
+      html += `<tr class="${isNew ? 'new' : ''}"><td><span class="dot ${p.ready ? 'on' : ''}" title="${p.ready ? 'Ready' : 'jo Ready'}"></span></td>` +
+        `<td class="name">${esc(p.name)}</td><td class="st-${esc(p.status)}">${esc(p.status)}</td>` +
+        `<td class="${p.restarts ? 'restarts-bad' : ''}">${p.restarts}</td><td>${esc(p.image)}</td><td>${esc(p.release || '–')}</td><td>${esc(p.age)}</td></tr>`;
+    }
+    $('#pods').innerHTML = html;
+    first = false;
+
+    // ngjarjet
+    $('#events').innerHTML = (s.events || []).slice().reverse().map((e) =>
+      `<div class="ev ${esc(e.kind)}"><span class="t">${new Date(e.ts).toLocaleTimeString()}</span>${esc(e.text)}</div>`).join('') || '<div style="color:var(--muted)">Asnjë ngjarje ende.</div>';
+
+    $$('button[data-action]').forEach((b) => { b.disabled = !!s.busy; });
+  }
+
+  async function poll() {
+    try { render(await (await fetch('/api/k8s/state')).json()); } catch { /* paneli po riniset */ }
+  }
+
+  $$('button[data-action]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const body = { deployment: $('#dep').value, rps: Number($('#rps').value) || 100, duration: 60, tag: $('#tag').value.trim() || undefined };
+    try {
+      const r = await (await fetch(`/api/k8s/action/${b.dataset.action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+      if (r && r.message) alert(r.message);
+    } finally { poll(); }
+  }));
+
+  poll();
+  setInterval(poll, 1000);
+</script>
+</body>
+</html>

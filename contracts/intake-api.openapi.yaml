@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: intake-api
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Pranimi i kërkesave për njoftim. Zotëron `notification_requests`, `idempotency_keys` dhe `outbox`.
     Përgjigjet e gabimit janë `application/problem+json` (RFC 7807).
@@ -19,6 +19,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+  /ready:
+    get:
+      operationId: getReady
+      summary: Gatishmëria (readiness probe në Kubernetes, F3)
+      description: |
+        200 kur shërbimi mund t'u shërbejë kërkesave tani: baza përgjigjet te `SELECT 1` brenda 1 s,
+        skema është krijuar dhe procesi nuk po ndalet. Ndryshe 503: Kubernetes e heq pod-in nga Service-i,
+        por nuk e rinis (rinisja vendoset nga liveness, `/health`, që nuk varet nga baza).
+      responses:
+        '200':
+          description: Gati për trafik
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+        '503':
+          $ref: '#/components/responses/Problem'
   /v1/notifications:
     post:
       operationId: createNotification
@@ -84,6 +101,19 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    Ready:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [ready]
+        service:
+          type: string
+        checked_at:
+          type: string
+          format: date-time
+          description: Koha e kontrollit të fundit të bazës
     Health:
       type: object
       required: [status, service]

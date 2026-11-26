@@ -2,3 +2,4 @@ node_modules/
 notifikimet-multikanal/
 *.log
 .env
+.tmp/

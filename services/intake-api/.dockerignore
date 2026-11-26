@@ -1,2 +1,8 @@
+# Vetëm package*.json, *.js dhe *.sql hyjnë në imazh
 node_modules
 npm-debug.log
+.git
+.env
+*.md
+Dockerfile
+.dockerignore

@@ -9,10 +9,12 @@ const path = require('node:path');
 const { Pool } = require('pg');
 const Redis = require('ioredis');
 const { startConsumer } = require('./consumer');
+const { createLifecycle } = require('./lifecycle');
 const { fetchLedger, LedgerUnavailable } = require('./ledger-client');
 
 const SERVICE = 'dlq-audit';
-const VERSION = '0.2.0';
+// Versioni vjen nga imazhi (Dockerfile: ARG APP_VERSION), që rolling update i një imazhi të ri të duket te /health
+const VERSION = process.env.APP_VERSION || '0.3.0';
 const PORT = Number(process.env.PORT || 8084);
 const DATABASE_URL = process.env.DATABASE_URL || 'postgres://dlq:dlq_dev@localhost:5432/dlq';
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -29,8 +31,12 @@ function log(event, fields = {}) {
   console.log(JSON.stringify({ ts: new Date().toISOString(), service: SERVICE, event, ...fields }));
 }
 
-const pool = new Pool({ connectionString: DATABASE_URL, max: 10 });
+// connectionTimeoutMillis: pa të, një kërkesë pret pafundësisht kur Postgres nuk arrihet
+const pool = new Pool({ connectionString: DATABASE_URL, max: 10, connectionTimeoutMillis: 3000 });
 pool.on('error', (err) => log('db_pool_error', { error: err.message }));
+// Edhe lidhja që është "e marrë hua" (pool.connect, në mes të një transaksioni) lëshon 'error' kur Postgres ndalet.
+// Pa këtë dëgjues Node e rrëzon procesin ("Unhandled 'error' event"); me të, kërkesa dështon dhe procesi vazhdon.
+pool.on('connect', (client) => client.on('error', (err) => log('db_client_error', { error: err.message })));
 const redis = new Redis(REDIS_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
 redis.on('error', (err) => log('redis_error', { error: err.message }));
 
@@ -138,14 +144,15 @@ async function migrate() {
   }
 }
 
-async function dlqDepth() {
-  try {
-    const { rows } = await pool.query('SELECT count(*)::int AS n FROM dead_letters WHERE redriven_at IS NULL');
-    return rows[0].n;
-  } catch {
-    return null;
-  }
+// /health nuk e prek DB-në (liveness): thellësia e DLQ llogaritet nga kontrolli periodik i readiness
+let dlqDepth = null;
+async function refreshDlqDepth() {
+  if (!stats.db_ready) return;
+  const { rows } = await pool.query('SELECT count(*)::int AS n FROM dead_letters WHERE redriven_at IS NULL');
+  dlqDepth = rows[0].n;
 }
+
+const lifecycle = createLifecycle({ pool, log, isMigrated: () => stats.db_ready, probes: [refreshDlqDepth] });
 
 // ---------- HTTP ----------
 const server = http.createServer(async (req, res) => {
@@ -159,9 +166,15 @@ const server = http.createServer(async (req, res) => {
       uptime_s: Math.round((Date.now() - startedAt) / 1000),
       db: stats.db_ready ? 'up' : 'down',
       redis: redis.status === 'ready' ? 'up' : 'down',
-      dlq_depth: stats.db_ready ? await dlqDepth() : null,
+      dlq_depth: dlqDepth,
       stats: { ...stats, db_ready: undefined, ...consumer.counters },
     });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/ready') {
+    const r = lifecycle.readiness();
+    if (r.ready) return send(res, 200, { status: 'ready', service: SERVICE, checked_at: r.checked_at });
+    return problem(res, 503, 'Service Unavailable', `not ready: ${r.reasons.join('; ')}`);
   }
 
   try {
@@ -211,10 +224,7 @@ const consumer = startConsumer({
 });
 migrate();
 
-for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, () => {
-    consumer.stop();
-    server.close(() => Promise.allSettled([pool.end(), redis.quit()]).then(() => process.exit(0)));
-    setTimeout(() => process.exit(0), 3000).unref();
-  });
-}
+lifecycle.attach(server, {
+  beforeClose: [() => consumer.stop()], // mesazhi në punë mbaron; të tjerët i merr pod-i tjetër (XAUTOCLAIM)
+  afterClose: [() => pool.end(), () => redis.quit()],
+});

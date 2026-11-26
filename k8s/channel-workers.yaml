@@ -1,0 +1,116 @@
+# channel-workers · punëtorët email/SMS/push, libri i dërgimeve (F3, ADR-008)
+# Rolling update pa ndërprerje: maxUnavailable 0 + readiness (/ready) + preStop + ndalje e butë në kod (lifecycle.js).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: channel-workers
+  labels:
+    app.kubernetes.io/name: channel-workers
+    app.kubernetes.io/part-of: notif
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  minReadySeconds: 3                # pod-i i ri duhet të qëndrojë Ready 3 s para se të ndalet një i vjetër
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0             # asnjë pod i vjetër nuk ndalet para se i riu të jetë Ready
+      maxSurge: 1                   # një pod shtesë gjatë përditësimit
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: channel-workers
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: channel-workers
+        app.kubernetes.io/part-of: notif
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: channel-workers
+          image: notif/channel-workers:0.3.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8083
+          env:
+            - name: PORT
+              value: "8083"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: notif-db, key: workers-database-url }
+            - name: REDIS_URL
+              valueFrom:
+                configMapKeyRef: { name: notif-config, key: REDIS_URL }
+            - name: PROVIDER_URL
+              valueFrom:
+                configMapKeyRef: { name: notif-config, key: PROVIDER_URL }
+            - name: LEDGER_DEDUP
+              value: "on"
+          # Readiness: a mund t'u shërbej kërkesave TANI (DB përgjigjet, nuk po ndalem). 503 → hiqem nga Service-i.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 2
+          # Liveness: a jeton procesi. Nuk varet nga DB ose shërbimet e tjera: një rënie e Postgres nuk rinis pod-et.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              # Kubernetes e heq pod-in nga Endpoints paralelisht me SIGTERM. 5 s pritje që kube-proxy
+              # të përditësohet para se procesi të fillojë ndaljen: asnjë kërkesë e re nuk vjen te një pod që po ikën.
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: channel-workers
+  labels:
+    app.kubernetes.io/name: channel-workers
+    app.kubernetes.io/part-of: notif
+spec:
+  selector:
+    app.kubernetes.io/name: channel-workers
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http
+---
+# Gjatë një drain-i të nyjës, të paktën një pod mbetet gjallë
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: channel-workers
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: channel-workers

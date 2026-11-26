@@ -47,6 +47,33 @@ curl localhost:8084/v1/audit/notifications/<notification_id>
 | `bash chaos/redeliver.sh` | SLO-2: 1 000 ridërgime → 0 dyfishime (`--no-dedup` për krahasim) |
 | `bash kontrolli/check-f2.sh --build` | Kontrolli i dorëzimit F2, me `docker compose up` |
 
+## Kubernetes (F3)
+
+Kërkon edhe **kind** dhe **kubectl** (Windows: `winget install Kubernetes.kind` dhe `winget install Kubernetes.kubectl`, pastaj rinisni terminalin). Skriptet ekzekutohen në **Git Bash**.
+
+```bash
+bash scripts/deploy-kind.sh            # krijon cluster-in "notif", ndërton + ngarkon imazhet, aplikon k8s/
+kubectl -n notif get pods              # 11 pod-e: 4 shërbime × 2 + postgres, redis, fake-provider
+bash scripts/rolling-update.sh         # rolling update nën ngarkesë: sa kërkesa, sa 5xx
+bash kontrolli/check-f3.sh --cluster   # kontrolli i dorëzimit F3
+bash scripts/deploy-kind.sh down       # fshin cluster-in
+```
+
+Nga laptopi: `intake-api` → http://127.0.0.1:30081 · `dlq-audit` → http://127.0.0.1:30084 · `fake-provider` → http://127.0.0.1:30090.
+
+| Komanda | Çka tregon |
+|---|---|
+| `npm run demo` → http://localhost:8099/k8s | **Paneli F3**: pod-et live, ngarkesa për sekondë, butonat për rolling update dhe readiness |
+| `bash scripts/rolling-update.sh --deployment all` | Të katër shërbimet përditësohen njëherësh nën ngarkesë |
+| `bash scripts/deploy-kind.sh image 0.3.1` + `bash scripts/rolling-update.sh --mode image --tag 0.3.1` | Imazh i ri; versioni duket te `/health` |
+| `bash scripts/rolling-update.sh --naive --rps 200 --mode restart` | Krahasim: pa readiness, pa preStop, pa drain → gabime |
+| `bash scripts/demo/f3-readiness.sh` | Postgres bie → pod-et jo gati (0/1), hiqen nga Service-i, `RESTARTS` mbetet 0 |
+| `node scripts/load.js --rps 50 --duration 30` | Vetëm ngarkesa (te `127.0.0.1:30081`) |
+
+**Probleme të njohura në Windows:** nëse `kind load docker-image` dështon me *"content digest … not found"*, çaktivizoni te Docker Desktop → Settings → General → *"Use containerd for pulling and storing images"*, ose përdorni Kubernetes-in e Docker Desktop me `EXISTING=1 bash scripts/deploy-kind.sh`.
+
+Vendimet: [ADR-008](docs/adr/008-kubernetes-probat-dhe-rolling-update.md) · matjet: [`docs/rolling-update.md`](docs/rolling-update.md).
+
 ## Shërbimet
 
 | Shërbimi | Porta | Roli | Zotëron të dhënat |
@@ -62,8 +89,10 @@ curl localhost:8084/v1/audit/notifications/<notification_id>
 - [`docs/architecture.md`](docs/architecture.md) — C4 niveli 1 dhe 2, pronësia e të dhënave
 - [`docs/communication.md`](docs/communication.md) — harta e komunikimit: thirrje vs ngjarje, timeout, retry, idempotenca
 - [`docs/slo.md`](docs/slo.md) — SLO-të me numra dhe si matën
-- [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (7 ADR)
+- [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (8 ADR)
 - [`docs/risks.md`](docs/risks.md) — rreziqet (9 rreziqe)
 - [`contracts/`](contracts/) — OpenAPI për çdo shërbim dhe JSON Schema për ngjarjet (`contracts/events/`)
 - [`AGENTS.md`](AGENTS.md) — rregullat për agjentin e kodimit
-- [`docs/journal/f1.md`](docs/journal/f1.md), [`docs/journal/f2.md`](docs/journal/f2.md) — ditari i inxhinierit
+- [`docs/rolling-update.md`](docs/rolling-update.md) — rolling update i matur nën ngarkesë (F3)
+- [`k8s/`](k8s/) — Deployment + Service për çdo shërbim; [`deploy/kind/`](deploy/kind/) — cluster-i kind dhe NodePort-et
+- [`docs/journal/f1.md`](docs/journal/f1.md), [`docs/journal/f2.md`](docs/journal/f2.md), [`docs/journal/f3.md`](docs/journal/f3.md) — ditari i inxhinierit

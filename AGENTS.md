@@ -11,6 +11,8 @@ Shërbim njoftimesh multi-kanal (email, SMS, push). Katër shërbime të pavarur
 ```
 services/<emri>/server.js    # një shërbim = një dosje, pa kod të përbashkët
 services/<emri>/schema.sql   # tabelat që zotëron shërbimi (krijohen në nisje)
+services/<emri>/lifecycle.js # /ready, /health, ndalja e butë (kopje identike në çdo shërbim, ADR-008)
+services/<emri>/Dockerfile   # dy faza, versione të fiksuara, USER 10001 (ADR-008)
 contracts/<emri>.openapi.yaml
 contracts/events/<ngjarja>.vN.schema.json   # kontratat e ngjarjeve
 tests/contract/*.test.js     # contract tests (node:test)
@@ -20,6 +22,10 @@ chaos/                       # injektim dështimesh (SLO-2)
 scripts/demo/                # demot për videon
 infra/postgres/init.sql      # bazat dhe përdoruesit (ADR-005)
 compose.yaml
+k8s/<emri>.yaml              # Deployment + Service (+ PDB) për çdo shërbim, pa namespace dhe pa NodePort
+deploy/kind/                 # kind-config.yaml dhe nodeports.yaml (hyrja nga laptopi: 30081, 30084, 30090)
+scripts/deploy-kind.sh       # ngre cluster-in kind dhe vendos sistemin
+scripts/rolling-update.sh, scripts/load.js   # matja e rolling update nën ngarkesë
 docs/adr/NNN-titulli.md
 docs/journal/fN.md
 kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
@@ -31,15 +37,18 @@ kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 ## Komandat
 
 - `docker compose up --build -d --wait` — nis broker-in, Postgres, ofruesin e rremë dhe të katër shërbimet
+- `bash scripts/deploy-kind.sh` — cluster-i kind + imazhet + `k8s/`; `bash scripts/rolling-update.sh` — rolling update i matur
 - `bash scripts/dev.sh` — nis shërbimet lokalisht pa Docker (vetëm `/health`; kërkon `npm install` në çdo shërbim)
 - `npm test` — contract tests; duhet të kalojnë para çdo commit-i që prek ngjarjet ose kontratat
-- `bash kontrolli/check-f1.sh` dhe `bash kontrolli/check-f2.sh` — duhet të kalojnë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime (`check-f1.sh` kërkon portat 8081–8084 të lira: `docker compose down` më parë, dhe varësitë e shërbimeve: `npm run setup`)
+- `bash kontrolli/check-f1.sh`, `check-f2.sh` dhe `check-f3.sh` — duhet të kalojnë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime (`check-f1.sh` kërkon portat 8081–8084 të lira: `docker compose down` më parë, dhe varësitë e shërbimeve: `npm run setup`)
 
 ## Stili
 
 - Node 22, CommonJS, `'use strict'`, **pa varësi të jashtme** deri sa një ADR të vendosë ndryshe. ADR-007 lejon vetëm `pg` dhe `ioredis`; testet me `node:test`.
 - Kodi dhe identifikuesit në **anglisht**; dokumentet, README dhe ditari në **shqip**.
 - Çdo shërbim ka `GET /health` që kthen `200` dhe `{"status":"ok","service":"<emri>",...}`. Mos e hiq kurrë.
+- `/health` (liveness) **nuk prek DB-në ose shërbime të tjera**; varësitë kontrollohen vetëm te `/ready` (readiness). Çdo `pg.Pool` ka dëgjues `error` edhe për lidhjet (`pool.on('connect', …)`).
+- Imazhet: kurrë `latest`; çdo ndryshim kodi që shkon në cluster merr version të ri (`NOTIF_VERSION`), jo i njëjti tag me përmbajtje tjetër.
 - Log në JSON, një rresht për ngjarje. **Kurrë** email, numër telefoni ose token push në log (vetëm ID marrësi).
 - Gabimet nga API kthehen si `application/problem+json`.
 - Commit-et: `type(shërbimi): përshkrim`, p.sh. `feat(intake-api): idempotency replay`.
@@ -51,7 +60,8 @@ kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 3. Kontratat në `contracts/` — ndryshim që prish pajtueshmërinë kërkon rritje të `info.version` dhe shënim në ditar.
 4. Pronësinë e të dhënave te `docs/architecture.md`.
 5. `kontrolli/check-f1.sh` — mos e dobëso kontrollin për ta bërë të kalojë.
-6. Portat 8081–8084.
+6. Portat 8081–8084 (dhe NodePort-et 30081, 30084, 30090 te `deploy/kind/`).
+7. `maxUnavailable: 0`, readiness/liveness dhe `preStop` te `k8s/` — matjet te `docs/rolling-update.md` varen prej tyre.
 
 ## Rregulla të pandryshueshme të dizajnit
 

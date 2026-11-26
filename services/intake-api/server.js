@@ -9,9 +9,11 @@ const path = require('node:path');
 const { Pool } = require('pg');
 const Redis = require('ioredis');
 const { buildAcceptedEvent, buildAcceptedAudit } = require('./events');
+const { createLifecycle } = require('./lifecycle');
 
 const SERVICE = 'intake-api';
-const VERSION = '0.2.0';
+// Versioni vjen nga imazhi (Dockerfile: ARG APP_VERSION), që rolling update i një imazhi të ri të duket te /health
+const VERSION = process.env.APP_VERSION || '0.3.0';
 const PORT = Number(process.env.PORT || 8081);
 const DATABASE_URL = process.env.DATABASE_URL || 'postgres://intake:intake_dev@localhost:5432/intake';
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -27,8 +29,12 @@ function log(event, fields = {}) {
   console.log(JSON.stringify({ ts: new Date().toISOString(), service: SERVICE, event, ...fields }));
 }
 
-const pool = new Pool({ connectionString: DATABASE_URL, max: 10 });
+// connectionTimeoutMillis: pa të, një kërkesë pret pafundësisht kur Postgres nuk arrihet
+const pool = new Pool({ connectionString: DATABASE_URL, max: 10, connectionTimeoutMillis: 3000 });
 pool.on('error', (err) => log('db_pool_error', { error: err.message }));
+// Edhe lidhja që është "e marrë hua" (pool.connect, në mes të një transaksioni) lëshon 'error' kur Postgres ndalet.
+// Pa këtë dëgjues Node e rrëzon procesin ("Unhandled 'error' event"); me të, kërkesa dështon dhe procesi vazhdon.
+pool.on('connect', (client) => client.on('error', (err) => log('db_client_error', { error: err.message })));
 
 // enableOfflineQueue=false: kur Redis është poshtë, XADD dështon menjëherë dhe rreshtat mbeten në outbox
 const redis = new Redis(REDIS_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1, lazyConnect: false });
@@ -174,14 +180,15 @@ async function migrate() {
   }
 }
 
-async function outboxPending() {
-  try {
-    const { rows } = await pool.query('SELECT count(*)::int AS n FROM outbox WHERE published_at IS NULL');
-    return rows[0].n;
-  } catch {
-    return null;
-  }
+// /health nuk e prek DB-në (liveness): numri i outbox-it llogaritet nga kontrolli periodik i readiness
+let outboxPending = null;
+async function refreshOutboxPending() {
+  if (!stats.db_ready) return;
+  const { rows } = await pool.query('SELECT count(*)::int AS n FROM outbox WHERE published_at IS NULL');
+  outboxPending = rows[0].n;
 }
+
+const lifecycle = createLifecycle({ pool, log, isMigrated: () => stats.db_ready, probes: [refreshOutboxPending] });
 
 // ---------- HTTP ----------
 const server = http.createServer(async (req, res) => {
@@ -195,9 +202,15 @@ const server = http.createServer(async (req, res) => {
       uptime_s: Math.round((Date.now() - startedAt) / 1000),
       db: stats.db_ready ? 'up' : 'down',
       redis: redis.status === 'ready' ? 'up' : 'down',
-      outbox_pending: stats.db_ready ? await outboxPending() : null,
+      outbox_pending: outboxPending,
       stats: { accepted: stats.accepted, replayed: stats.replayed, outbox_published: stats.outbox_published },
     });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/ready') {
+    const r = lifecycle.readiness();
+    if (r.ready) return send(res, 200, { status: 'ready', service: SERVICE, checked_at: r.checked_at });
+    return problem(res, 503, 'Service Unavailable', `not ready: ${r.reasons.join('; ')}`);
   }
 
   if (req.method === 'POST' && url.pathname === '/v1/notifications') {
@@ -249,12 +262,11 @@ server.listen(PORT, () => log('listening', { port: PORT }));
 migrate();
 const relayTimer = setInterval(relayOnce, RELAY_INTERVAL_MS);
 
-for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, () => {
+lifecycle.attach(server, {
+  beforeClose: [async () => {
+    // Relay-i ndalet; nëse një publikim është në mes, pritet të mbarojë (rreshtat e mbetur i publikon pod-i tjetër)
     clearInterval(relayTimer);
-    server.close(() => {
-      Promise.allSettled([pool.end(), redis.quit()]).then(() => process.exit(0));
-    });
-    setTimeout(() => process.exit(0), 3000).unref();
-  });
-}
+    while (relayRunning) await new Promise((r) => setTimeout(r, 50));
+  }],
+  afterClose: [() => pool.end(), () => redis.quit()],
+});

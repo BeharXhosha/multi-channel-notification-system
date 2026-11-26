@@ -136,6 +136,42 @@ Rrjedha më lart punon e plotë me `docker compose up`. Ndryshe nga dizajni: ret
 
 ---
 
+## Vendosja në Kubernetes (F3)
+
+E njëjta arkitekturë, në një cluster kind lokal (ADR-008). Çdo shërbim ka 2 kopje, Postgres dhe Redis nga një me PVC. Pronësia e të dhënave nuk ndryshon: Postgres mbetet një instancë me katër baza dhe katër përdorues të ndarë (ADR-005).
+
+```mermaid
+flowchart LR
+  laptop["Laptopi<br/>127.0.0.1:30081 / 30084 / 30090"]
+  subgraph kind["cluster kind 'notif' · namespace notif"]
+    np["Service NodePort<br/>(deploy/kind/nodeports.yaml)"]
+    subgraph apps["Deployments · 2 kopje · RollingUpdate maxUnavailable 0"]
+      ia["intake-api ×2"]
+      pr["preference-router ×2"]
+      cw["channel-workers ×2"]
+      da["dlq-audit ×2"]
+    end
+    pg[("postgres ×1<br/>PVC 1Gi")]
+    rd[("redis ×1<br/>PVC 1Gi")]
+    fp["fake-provider ×1"]
+  end
+  laptop --> np --> ia
+  np --> da
+  ia & pr & cw & da --> pg
+  ia & pr & cw & da --> rd
+  cw --> fp
+  da -- "HTTP /v1/delivery-ledger" --> cw
+```
+
+| Probe | Rruga | Çfarë do të thotë | Çfarë bën Kubernetes kur dështon |
+|---|---|---|---|
+| readiness | `GET /ready` | DB përgjigjet (`SELECT 1` < 1 s), skema gati, nuk po ndalet | e heq pod-in nga Service-i, nuk e rinis |
+| liveness | `GET /health` | procesi jeton (pa DB, pa shërbime të tjera) | e rinis kontejnerin pas 3 dështimeve (30 s) |
+
+Rolling update: `maxUnavailable: 0`, `maxSurge: 1`, `minReadySeconds: 3`, `preStop: sleep 5` dhe ndalje e butë në kod (`lifecycle.js`). Matjet: [`rolling-update.md`](rolling-update.md).
+
+---
+
 ## Retry dhe afati prej 60 s
 
 Çdo detyrë mban `deadline_at = accepted_at + 55 s`. Vonesa bazë: 1, 2, 4, 8, 16 s me *full jitter*. Riprovim planifikohet vetëm nëse `now + vonesë + 3 s ≤ deadline_at`; përndryshe shkon në DLQ. Gjendje përfundimtare garantohet brenda ≤ 58 s nga dizajni.

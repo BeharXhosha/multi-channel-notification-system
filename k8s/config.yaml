@@ -1,0 +1,26 @@
+# Konfigurimi i përbashkët dhe fjalëkalimet e bazave (ADR-005).
+# KUJDES: vlerat janë vetëm për zhvillim lokal (të njëjtat si te compose.yaml dhe infra/postgres/init.sql).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notif-config
+  labels:
+    app.kubernetes.io/part-of: notif
+data:
+  REDIS_URL: redis://redis:6379
+  PROVIDER_URL: http://fake-provider:8090
+  CHANNEL_WORKERS_URL: http://channel-workers:8083
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: notif-db
+  labels:
+    app.kubernetes.io/part-of: notif
+type: Opaque
+stringData:
+  postgres-password: postgres_dev
+  intake-database-url: postgres://intake:intake_dev@postgres:5432/intake
+  router-database-url: postgres://router:router_dev@postgres:5432/router
+  workers-database-url: postgres://workers:workers_dev@postgres:5432/workers
+  dlq-database-url: postgres://dlq:dlq_dev@postgres:5432/dlq

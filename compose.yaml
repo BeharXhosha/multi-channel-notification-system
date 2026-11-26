@@ -1,10 +1,18 @@
-# Njoftimet multi-kanal · F2
-# Nisja: docker compose up --build
+# Njoftimet multi-kanal · F2–F3
+# Nisja: docker compose up --build -d --wait
 # Fjalëkalimet këtu janë vetëm për zhvillim lokal; nuk përdoren askund tjetër.
+# Imazhet marrin emrin notif/<shërbimi>:<versioni>: të njëjtat imazhe i ngarkon scripts/deploy-kind.sh në Kubernetes.
+
+# Healthcheck i përbashkët: GET /health (liveness, pa DB). "start_period" lë kohë për lidhjen me Postgres.
+x-node-healthcheck: &node-healthcheck
+  interval: 3s
+  timeout: 2s
+  retries: 30
+  start_period: 5s
 
 services:
   redis:
-    image: redis:7.4-alpine
+    image: redis:7.4.12-alpine
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
       - redis-data:/data
@@ -15,7 +23,7 @@ services:
       retries: 20
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine3.24
     environment:
       POSTGRES_PASSWORD: postgres_dev
     volumes:
@@ -30,13 +38,24 @@ services:
 
   fake-provider:
     build: ./tools/fake-provider
+    image: notif/fake-provider:${NOTIF_VERSION:-0.3.0}
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
       PORT: "8090"
     ports:
       - "8090:8090"
 
   intake-api:
-    build: ./services/intake-api
+    build:
+      context: ./services/intake-api
+      args:
+        APP_VERSION: ${NOTIF_VERSION:-0.3.0}
+    image: notif/intake-api:${NOTIF_VERSION:-0.3.0}
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
       PORT: "8081"
       DATABASE_URL: postgres://intake:intake_dev@postgres:5432/intake
@@ -48,7 +67,14 @@ services:
       redis: { condition: service_healthy }
 
   preference-router:
-    build: ./services/preference-router
+    build:
+      context: ./services/preference-router
+      args:
+        APP_VERSION: ${NOTIF_VERSION:-0.3.0}
+    image: notif/preference-router:${NOTIF_VERSION:-0.3.0}
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
       PORT: "8082"
       DATABASE_URL: postgres://router:router_dev@postgres:5432/router
@@ -60,7 +86,14 @@ services:
       redis: { condition: service_healthy }
 
   channel-workers:
-    build: ./services/channel-workers
+    build:
+      context: ./services/channel-workers
+      args:
+        APP_VERSION: ${NOTIF_VERSION:-0.3.0}
+    image: notif/channel-workers:${NOTIF_VERSION:-0.3.0}
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8083/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
       PORT: "8083"
       DATABASE_URL: postgres://workers:workers_dev@postgres:5432/workers
@@ -76,7 +109,14 @@ services:
       fake-provider: { condition: service_healthy }
 
   dlq-audit:
-    build: ./services/dlq-audit
+    build:
+      context: ./services/dlq-audit
+      args:
+        APP_VERSION: ${NOTIF_VERSION:-0.3.0}
+    image: notif/dlq-audit:${NOTIF_VERSION:-0.3.0}
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8084/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
       PORT: "8084"
       DATABASE_URL: postgres://dlq:dlq_dev@postgres:5432/dlq

@@ -3,6 +3,8 @@
 // - XREADGROUP ... '>' merr mesazhet e reja.
 // - XAUTOCLAIM merr mesazhet që kanë ngelur pa XACK më shumë se minIdleMs (konsumues i rrëzuar ose dështim i përkohshëm).
 // - XACK vetëm pasi handler-i përfundon pa gabim. Gabim = mesazhi mbetet në pritje dhe riprovohet.
+// - stop() kthen një Promise që zgjidhet kur mesazhi në punë ka mbaruar: ndalja e butë (F3) nuk e ndërpret në mes.
+//   Mesazhet e marra por ende pa filluar mbeten pa XACK dhe i merr një konsumues tjetër me XAUTOCLAIM.
 // (Kopje e qëllimshme në çdo shërbim: AGENTS.md ndalon kodin e përbashkët mes shërbimeve.)
 
 const os = require('node:os');
@@ -53,6 +55,7 @@ function startConsumer({ redis, streams, group, handler, log, minIdleMs = 15000,
       const res = await redis.xautoclaim(s, group, consumer, minIdleMs, '0-0', 'COUNT', count);
       const entries = (res && res[1]) || [];
       for (const e of entries) {
+        if (stopped) return;
         if (!e || !e[1]) continue; // mesazh i fshirë nga MAXLEN
         counters.reclaimed++;
         await handle(toMessage(s, e));
@@ -77,7 +80,10 @@ function startConsumer({ redis, streams, group, handler, log, minIdleMs = 15000,
           );
           if (!res) continue;
           for (const [stream, entries] of res) {
-            for (const e of entries) await handle(toMessage(stream, e));
+            for (const e of entries) {
+              if (stopped) break;
+              await handle(toMessage(stream, e));
+            }
           }
         }
       } catch (err) {
@@ -89,10 +95,15 @@ function startConsumer({ redis, streams, group, handler, log, minIdleMs = 15000,
   }
 
   log('consumer_started', { streams, group, consumer });
-  loop();
+  const finished = loop();
   return {
     counters,
-    stop() { stopped = true; blocking.disconnect(); },
+    async stop() {
+      stopped = true;
+      blocking.disconnect(); // ndërpret XREADGROUP BLOCK
+      await finished;
+      log('consumer_stopped', counters);
+    },
   };
 }
 
