@@ -1,0 +1,22 @@
+{
+  "url": "http://127.0.0.1:30081",
+  "rps_target": 200,
+  "duration_s": 60,
+  "started_at": "2026-11-26T17:26:44.778Z",
+  "sent": 11999,
+  "ok_2xx": 11999,
+  "client_4xx": 0,
+  "server_5xx": 0,
+  "conn_errors": 0,
+  "lost": 0,
+  "by_status": {
+    "202": 11999
+  },
+  "by_error": {},
+  "latency_ms": {
+    "p50": 6,
+    "p95": 44.2,
+    "p99": 94.9,
+    "max": 280.5
+  }
+}
