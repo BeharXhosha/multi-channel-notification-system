@@ -20,7 +20,8 @@ const PORT = Number(process.env.PORT || 8083);
 const DATABASE_URL = process.env.DATABASE_URL || 'postgres://workers:workers_dev@localhost:5432/workers';
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
 const PROVIDER_URL = process.env.PROVIDER_URL || 'http://localhost:8090';
-const PROVIDER_TIMEOUT_MS = 3000;
+// 3 s për ofruesin e rremë; ofruesit e vërtetë (SMTP, Twilio) marrin më shumë kohë: PROVIDER_TIMEOUT_MS=10000
+const PROVIDER_TIMEOUT_MS = Number(process.env.PROVIDER_TIMEOUT_MS || 3000);
 const RETRY_AFTER_MS = 5000;       // XAUTOCLAIM min-idle = vonesa para riprovimit
 const STALE_SENDING_MS = 4000;     // rresht SENDING më i vjetër se kaq = punëtori ka vdekur ose dështoi
 // Vetëm për matje në ditar ("para idempotencës"). Kurrë në prodhim.

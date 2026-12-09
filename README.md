@@ -25,6 +25,8 @@ npm start
 
 Në Windows mjafton **dy-klik te `start.cmd`**. Komanda kontrollon Docker-in, nis të 7 kontejnerët (`docker compose up --build --wait`), nis panelin dhe hap **Konsolën** (http://localhost:8099/console), ku sistemi përdoret si nga një klient i vërtetë. Ndalja: `Ctrl+C`, pastaj `npm run stop` (ose `stop.cmd`).
 
+**Mesazhe të vërteta në telefonin dhe email-in tuaj:** `npm run start:real` (ose `start-real.cmd`), me email përmes Gmail, SMS përmes Twilio/Telegram dhe push përmes aplikacionit ntfy. Udhëzimet hap pas hapi: [`docs/kanalet-reale.md`](docs/kanalet-reale.md).
+
 Me komanda të veçanta:
 
 ```bash
@@ -122,17 +124,19 @@ Repoja është private pa GitHub Pro, ndaj GitHub nuk e zbaton automatikisht bra
 | `channel-workers` | 8083 | Punëtorët email/SMS/push, retry, breaker, rate limit | libri i dërgimeve, gjendja e breaker-it |
 | `dlq-audit` | 8084 | DLQ, riderdhje, auditim | letrat e vdekura, regjistri i auditimit |
 | `fake-provider` (`tools/`) | 8090 | Ofrues i rremë për teste; numëron thirrjet sipas `delivery_id` | — |
+| `real-provider` (`tools/`) | 8091 | Ofrues i vërtetë (Gmail SMTP, Twilio, Telegram, ntfy), vetëm me `npm run start:real` | kontaktet (`contacts.json`, jashtë Git-it) |
 
 ## Dokumentet
 
 - [`docs/architecture.md`](docs/architecture.md) — C4 niveli 1 dhe 2, pronësia e të dhënave
 - [`docs/communication.md`](docs/communication.md) — harta e komunikimit: thirrje vs ngjarje, timeout, retry, idempotenca
 - [`docs/slo.md`](docs/slo.md) — SLO-të me numra dhe si matën
-- [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (9 ADR)
+- [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (10 ADR)
 - [`docs/risks.md`](docs/risks.md) — rreziqet (9 rreziqe)
 - [`contracts/`](contracts/) — OpenAPI për çdo shërbim dhe JSON Schema për ngjarjet (`contracts/events/`)
 - [`AGENTS.md`](AGENTS.md) — rregullat për agjentin e kodimit
 - [`docs/rolling-update.md`](docs/rolling-update.md) — rolling update i matur nën ngarkesë (F3)
 - [`docs/rollback.md`](docs/rollback.md) — kthimi mbrapsht, i provuar (F4)
+- [`docs/kanalet-reale.md`](docs/kanalet-reale.md) — email, SMS dhe push të vërtetë në telefonin tuaj
 - [`k8s/`](k8s/) — Deployment + Service për çdo shërbim; [`deploy/kind/`](deploy/kind/) — cluster-i kind dhe NodePort-et
 - [`docs/journal/f1.md`](docs/journal/f1.md), [`docs/journal/f2.md`](docs/journal/f2.md), [`docs/journal/f3.md`](docs/journal/f3.md), [`docs/journal/f4.md`](docs/journal/f4.md) — ditari i inxhinierit

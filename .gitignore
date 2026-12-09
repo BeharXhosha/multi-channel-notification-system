@@ -3,3 +3,4 @@ notifikimet-multikanal/
 *.log
 .env
 .tmp/
+contacts.json

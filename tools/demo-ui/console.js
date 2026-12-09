@@ -12,7 +12,7 @@ const SERVICES = TARGET === 'k8s'
   ? { intake: 'http://127.0.0.1:30081', dlq: 'http://127.0.0.1:30084', provider: 'http://127.0.0.1:30090' }
   : {
     intake: 'http://127.0.0.1:8081', router: 'http://127.0.0.1:8082', workers: 'http://127.0.0.1:8083',
-    dlq: 'http://127.0.0.1:8084', provider: 'http://127.0.0.1:8090',
+    dlq: 'http://127.0.0.1:8084', provider: process.env.NOTIF_PROVIDER_URL || 'http://127.0.0.1:8090',
   };
 const FORWARD_HEADERS = ['content-type', 'idempotency-key'];
 

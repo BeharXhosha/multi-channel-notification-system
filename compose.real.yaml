@@ -1,0 +1,29 @@
+# Mënyra "reale": email, SMS dhe push të vërtetë (ADR-010).
+# Nisja:  npm run start:real   (ose: docker compose -f compose.yaml -f compose.real.yaml up --build -d --wait)
+# Kërkon: .env (nga .env.example) dhe contacts.json (nga contacts.example.json) — të dyja jashtë Git-it.
+services:
+  real-provider:
+    build: ./tools/real-provider
+    image: notif/real-provider:${NOTIF_VERSION:-0.3.0}
+    env_file:
+      - path: .env
+        required: false   # "npm run stop" punon edhe pa .env
+    environment:
+      PORT: "8091"
+      CONTACTS_FILE: /app/contacts/contacts.json
+    volumes:
+      - ./contacts.json:/app/contacts/contacts.json:ro
+    ports:
+      - "8091:8091"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8091/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  channel-workers:
+    environment:
+      PROVIDER_URL: http://real-provider:8091
+      PROVIDER_TIMEOUT_MS: "10000"     # SMTP/Twilio marrin më shumë se 3 s
+    depends_on:
+      real-provider: { condition: service_healthy }

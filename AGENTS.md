@@ -17,6 +17,7 @@ contracts/<emri>.openapi.yaml
 contracts/events/<ngjarja>.vN.schema.json   # kontratat e ngjarjeve
 tests/contract/*.test.js     # contract tests (node:test)
 tools/fake-provider/         # ofrues i rremë, jo shërbim i sistemit
+tools/real-provider/         # ofrues i vërtetë me të njëjtin API (SMTP, Twilio, Telegram, ntfy), compose.real.yaml (ADR-010)
 tools/demo-ui/               # paneli i demove në browser (npm run demo, :8099), jo shërbim i sistemit
 chaos/                       # injektim dështimesh (SLO-2)
 scripts/demo/                # demot për videon
@@ -39,6 +40,7 @@ kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 ## Komandat
 
 - `npm start` — kontrollon Docker-in, `docker compose up --build --wait`, nis panelin dhe hap Konsolën (`start.cmd` në Windows); `npm run stop` e ndal
+- `npm run start:real` — si `npm start`, por me `real-provider` (kërkon `.env` dhe `contacts.json`, shih `docs/kanalet-reale.md`)
 - `docker compose up --build -d --wait` — nis broker-in, Postgres, ofruesin e rremë dhe të katër shërbimet
 - `bash scripts/deploy-kind.sh` — cluster-i kind + imazhet + `k8s/`; `bash scripts/rolling-update.sh` — rolling update i matur
 - `bash scripts/smoke.sh` — rruga e plotë pas deploy-it (exit ≠ 0 nëse dështon); `bash scripts/rollback-demo.sh` — version i keq + `rollout undo`
@@ -54,6 +56,7 @@ kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 - `/health` (liveness) **nuk prek DB-në ose shërbime të tjera**; varësitë kontrollohen vetëm te `/ready` (readiness). Çdo `pg.Pool` ka dëgjues `error` edhe për lidhjet (`pool.on('connect', …)`).
 - Imazhet: kurrë `latest`; çdo ndryshim kodi që shkon në cluster merr version të ri (`NOTIF_VERSION`), jo i njëjti tag me përmbajtje tjetër.
 - Log në JSON, një rresht për ngjarje. **Kurrë** email, numër telefoni ose token push në log (vetëm ID marrësi).
+- `.env` dhe `contacts.json` nuk hyjnë kurrë në Git; vetëm `.env.example` dhe `contacts.example.json` me vlera shembulli.
 - Gabimet nga API kthehen si `application/problem+json`.
 - Commit-et: `type(shërbimi): përshkrim`, p.sh. `feat(intake-api): idempotency replay`.
 
