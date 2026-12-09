@@ -90,7 +90,8 @@ elif kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
   kubectl config use-context "kind-$CLUSTER" >/dev/null
 else
   say "Krijoj cluster-in kind '$CLUSTER' (deploy/kind/kind-config.yaml)"
-  kind create cluster --config deploy/kind/kind-config.yaml --wait 120s
+  # KIND_NODE_IMAGE lejon një version tjetër të Kubernetes, p.sh. KIND_NODE_IMAGE=kindest/node:v1.33.1
+  kind create cluster --config deploy/kind/kind-config.yaml --wait 180s ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"}
 fi
 
 # 2. Imazhet

@@ -1,0 +1,184 @@
+# CI/CD (F4, ADR-009): çdo commit testohet → ndërtohet → vendoset në kind → kontrollohet me smoke test.
+# Nëse një job dështon, jobet pas tij nuk nisen ("needs"), kështu që një test i thyer nuk arrin kurrë te deploy-i.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md", "docs/**", ".gitignore", "LICENSE"]   # mos harxho minuta për ndryshime dokumentesh
+  pull_request:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", ".gitignore", "LICENSE"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write          # push i imazheve në ghcr.io me GITHUB_TOKEN
+
+concurrency:               # një push i ri anulon ekzekutimin e vjetër të të njëjtit branch
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  KIND_VERSION: v0.27.0
+
+jobs:
+  # ---------------------------------------------------------------- 1
+  test:
+    name: 1 · Teste
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm                                       # cache i varësive (npm ci nga cache-i)
+          cache-dependency-path: services/*/package-lock.json
+
+      - name: Contract tests (npm test)
+        run: npm test
+
+      - name: Varësitë e shërbimeve (npm ci në çdo shërbim)
+        run: npm run setup
+
+      - name: Sintaksa e JavaScript-it dhe e skripteve bash
+        run: |
+          for f in services/*/*.js tools/*/*.js scripts/*.js chaos/*.js tests/contract/*.js; do node --check "$f"; done
+          for f in scripts/*.sh scripts/demo/*.sh chaos/*.sh; do bash -n "$f"; done
+
+      - name: Kontrolli i lëndës F1–F3 (pa ✗)
+        run: |
+          bash kontrolli/check-f1.sh
+          bash kontrolli/check-f2.sh
+          bash kontrolli/check-f3.sh
+
+  # ---------------------------------------------------------------- 2
+  build:
+    name: 2 · Build + push (${{ matrix.service }})
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { service: intake-api,        context: services/intake-api }
+          - { service: preference-router, context: services/preference-router }
+          - { service: channel-workers,   context: services/channel-workers }
+          - { service: dlq-audit,         context: services/dlq-audit }
+          - { service: fake-provider,     context: tools/fake-provider }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Emri i imazhit (ghcr.io kërkon shkronja të vogla)
+        id: img
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "name=ghcr.io/${owner}/notif/${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build + push ${{ steps.img.outputs.name }}:${{ steps.img.outputs.tag }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          provenance: false                                # imazh i thjeshtë, që "kind load" ta importojë
+          tags: ${{ steps.img.outputs.name }}:${{ steps.img.outputs.tag }}   # tag = commit SHA, kurrë latest
+          build-args: APP_VERSION=${{ steps.img.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}  # shtresat e pandryshuara nuk rindërtohen
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # ---------------------------------------------------------------- 3
+  deploy:
+    name: 3 · Deploy në kind + smoke + rollback
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NS: notif
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Emrat e imazheve të këtij commit-i
+        run: |
+          echo "PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/notif" >> "$GITHUB_ENV"
+          echo "TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+
+      - name: Krijo cluster-in kind (deploy/kind/kind-config.yaml)
+        uses: helm/kind-action@v1
+        with:
+          version: ${{ env.KIND_VERSION }}
+          config: deploy/kind/kind-config.yaml
+          cluster_name: notif
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Shkarko imazhet nga ghcr.io dhe ngarkoji në kind (repo private → kind s'mund t'i shkarkojë vetë)
+        run: |
+          for s in intake-api preference-router channel-workers dlq-audit fake-provider; do
+            docker pull -q "$PREFIX/$s:$TAG"
+            kind load docker-image --name notif "$PREFIX/$s:$TAG"
+          done
+
+      - name: Manifestet me imazhet e këtij commit-i (notif/<s>:0.3.0 → ghcr.io/.../<s>:<sha>)
+        run: |
+          mkdir -p .ci/k8s
+          for f in k8s/*.yaml; do
+            sed -E "s#image: notif/([a-z-]+):[^[:space:]]+#image: ${PREFIX}/\1:${TAG}#" "$f" > ".ci/$f"
+          done
+          grep -h "image:" .ci/k8s/*.yaml | sort -u
+
+      - name: Deploy (kubectl apply)
+        run: |
+          kubectl create namespace "$NS"
+          kubectl -n "$NS" apply -f .ci/k8s/
+          kubectl -n "$NS" apply -f deploy/kind/nodeports.yaml
+          for d in postgres redis fake-provider intake-api preference-router channel-workers dlq-audit; do
+            kubectl -n "$NS" rollout status "deployment/$d" --timeout=180s
+          done
+          kubectl -n "$NS" annotate deployment --all kubernetes.io/change-cause="CI ${TAG}" --overwrite
+          kubectl -n "$NS" get pods -o wide
+
+      - name: Smoke test (scripts/smoke.sh)
+        run: bash scripts/smoke.sh
+
+      - name: Rollback i provuar (scripts/rollback-demo.sh)
+        run: bash scripts/rollback-demo.sh
+
+      - name: Diagnostikim kur dështon
+        if: failure()
+        run: |
+          kubectl -n "$NS" get pods -o wide || true
+          kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -40 || true
+          for d in intake-api preference-router channel-workers dlq-audit; do
+            echo "::group::logs $d"; kubectl -n "$NS" logs "deployment/$d" --tail=60 || true; echo "::endgroup::"
+          done
+
+      - name: Përmbledhja
+        if: success()
+        run: |
+          {
+            echo "### Deploy OK · \`${TAG}\`"
+            echo "Imazhet: \`${PREFIX}/<shërbimi>:${TAG}\` · smoke test ✓ · rollback ✓"
+            echo '```'
+            kubectl -n "$NS" get pods
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

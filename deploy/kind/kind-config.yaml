@@ -1,9 +1,12 @@
-# Cluster-i kind për F3: një nyje. Portat NodePort hapen vetëm në 127.0.0.1 të laptopit.
+# Cluster-i kind për F3–F4 (laptop dhe CI): një nyje. Portat NodePort hapen vetëm në 127.0.0.1 të laptopit.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 name: notif
 nodes:
   - role: control-plane
+    # Versioni i Kubernetes i fiksuar (si imazhet tona, jo "më i riu"): v1.35+ nuk niset mbi cgroup v1,
+    # që e kanë ende disa instalime të Docker Desktop në Windows. I njëjti version përdoret edhe në CI.
+    image: kindest/node:v1.32.2
     extraPortMappings:
       - { containerPort: 30081, hostPort: 30081, listenAddress: "127.0.0.1", protocol: TCP }   # intake-api
       - { containerPort: 30084, hostPort: 30084, listenAddress: "127.0.0.1", protocol: TCP }   # dlq-audit
