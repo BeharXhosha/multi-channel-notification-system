@@ -14,6 +14,7 @@ cd "$(dirname "$0")/.."
 NS=${NS:-notif}
 DEP=intake-api
 BAD=${BAD:-config}
+BAD_TIMEOUT=${BAD_TIMEOUT:-45s}
 k() { kubectl -n "$NS" "$@"; }
 step() { printf '\n== %s\n' "$*"; }
 pods() { k get pods -l "app.kubernetes.io/name=$DEP" -o custom-columns='POD:.metadata.name,READY:.status.containerStatuses[0].ready,STATUS:.status.phase,IMAZHI:.spec.containers[0].image' --no-headers | sed 's/^/   /'; }
@@ -34,8 +35,8 @@ else
   k annotate "deployment/$DEP" kubernetes.io/change-cause="versioni i keq: DATABASE_URL me fjalëkalim të gabuar" --overwrite >/dev/null
 fi
 
-step "2. A u vendos? kubectl rollout status --timeout=45s"
-if k rollout status "deployment/$DEP" --timeout=45s; then
+step "2. A u vendos? kubectl rollout status --timeout=$BAD_TIMEOUT"
+if k rollout status "deployment/$DEP" --timeout="$BAD_TIMEOUT"; then
   echo "   ✗ rollout-i kaloi — versioni 'i keq' nuk u kap. Diçka nuk shkon me demon."; exit 1
 fi
 echo "   → rollout-i NUK përfundoi: pod-i i ri nuk u bë kurrë Ready"

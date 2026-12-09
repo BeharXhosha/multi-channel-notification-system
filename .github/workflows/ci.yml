@@ -57,7 +57,7 @@ jobs:
 
   # ---------------------------------------------------------------- 2
   build:
-    name: 2 · Build + push (${{ matrix.service }})
+    name: 2 · Build + push
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -133,10 +133,13 @@ jobs:
 
       - name: Shkarko imazhet nga ghcr.io dhe ngarkoji në kind (repo private → kind s'mund t'i shkarkojë vetë)
         run: |
+          imgs=""
           for s in intake-api preference-router channel-workers dlq-audit fake-provider; do
-            docker pull -q "$PREFIX/$s:$TAG"
-            kind load docker-image --name notif "$PREFIX/$s:$TAG"
+            imgs="$imgs $PREFIX/$s:$TAG"
+            docker pull -q "$PREFIX/$s:$TAG" &        # 5 shkarkime paralelisht
           done
+          wait
+          kind load docker-image --name notif $imgs   # një import i vetëm në nyjë
 
       - name: Manifestet me imazhet e këtij commit-i (notif/<s>:0.3.0 → ghcr.io/.../<s>:<sha>)
         run: |
@@ -162,6 +165,8 @@ jobs:
 
       - name: Rollback i provuar (scripts/rollback-demo.sh)
         run: bash scripts/rollback-demo.sh
+        env:
+          BAD_TIMEOUT: 25s        # versioni i keq dallohet brenda pak sekondash; lokalisht 45 s për videon
 
       - name: Diagnostikim kur dështon
         if: failure()
