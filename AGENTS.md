@@ -26,6 +26,8 @@ k8s/<emri>.yaml              # Deployment + Service (+ PDB) për çdo shërbim, 
 deploy/kind/                 # kind-config.yaml dhe nodeports.yaml (hyrja nga laptopi: 30081, 30084, 30090)
 scripts/deploy-kind.sh       # ngre cluster-in kind dhe vendos sistemin
 scripts/rolling-update.sh, scripts/load.js   # matja e rolling update nën ngarkesë
+scripts/smoke.sh, scripts/rollback-demo.sh   # smoke test pas deploy-it, kthimi mbrapsht i provuar (F4)
+.github/workflows/ci.yml     # test → build+push ghcr.io → deploy në kind → smoke → rollback (ADR-009)
 docs/adr/NNN-titulli.md
 docs/journal/fN.md
 kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
@@ -38,9 +40,10 @@ kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 
 - `docker compose up --build -d --wait` — nis broker-in, Postgres, ofruesin e rremë dhe të katër shërbimet
 - `bash scripts/deploy-kind.sh` — cluster-i kind + imazhet + `k8s/`; `bash scripts/rolling-update.sh` — rolling update i matur
+- `bash scripts/smoke.sh` — rruga e plotë pas deploy-it (exit ≠ 0 nëse dështon); `bash scripts/rollback-demo.sh` — version i keq + `rollout undo`
 - `bash scripts/dev.sh` — nis shërbimet lokalisht pa Docker (vetëm `/health`; kërkon `npm install` në çdo shërbim)
 - `npm test` — contract tests; duhet të kalojnë para çdo commit-i që prek ngjarjet ose kontratat
-- `bash kontrolli/check-f1.sh`, `check-f2.sh` dhe `check-f3.sh` — duhet të kalojnë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime (`check-f1.sh` kërkon portat 8081–8084 të lira: `docker compose down` më parë, dhe varësitë e shërbimeve: `npm run setup`)
+- `bash kontrolli/check-f1.sh`, `check-f2.sh`, `check-f3.sh` dhe `check-f4.sh` — duhet të kalojnë pa asnjë ✗ para çdo commit-i që prek dokumente ose shërbime (`check-f1.sh` kërkon portat 8081–8084 të lira: `docker compose down` më parë, dhe varësitë e shërbimeve: `npm run setup`)
 
 ## Stili
 
@@ -62,6 +65,7 @@ kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 5. `kontrolli/check-f1.sh` — mos e dobëso kontrollin për ta bërë të kalojë.
 6. Portat 8081–8084 (dhe NodePort-et 30081, 30084, 30090 te `deploy/kind/`).
 7. `maxUnavailable: 0`, readiness/liveness dhe `preStop` te `k8s/` — matjet te `docs/rolling-update.md` varen prej tyre.
+8. Hapat e pipeline-it (`test` → `build` → `deploy`): mos hiq `needs`, testet ose smoke test-in që CI të kalojë.
 
 ## Rregulla të pandryshueshme të dizajnit
 

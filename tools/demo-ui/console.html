@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Konsola e njoftimeve</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1b1f24; --muted: #5d6673; --line: #dfe3e8;
+    --ok: #1f8a4c; --ok-bg: #e7f6ed; --bad: #c93a3a; --bad-bg: #fdecec; --warn: #a86400; --warn-bg: #fff4e0;
+    --accent: #2f5bd3; --accent-bg: #eaf0ff; --code-bg: #f1f3f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+  header h1 { font-size: 19px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header nav { margin-left: auto; display: flex; gap: 14px; font-size: 14px; }
+  header a { color: var(--accent); text-decoration: none; }
+  .badge { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--accent-bg); color: #1d3b8f; }
+  main { max-width: 1280px; margin: 0 auto; padding: 18px 24px 40px; display: grid; grid-template-columns: minmax(300px, 390px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 920px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; }
+  .why { color: var(--muted); margin: 0 0 10px; font-size: 13.5px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 3px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+  textarea { min-height: 60px; resize: vertical; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 7px 13px; border-radius: 8px; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button.small { padding: 3px 9px; font-size: 13px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .msg { margin-top: 8px; font-size: 13.5px; padding: 6px 9px; border-radius: 8px; display: none; }
+  .msg.ok { display: block; background: var(--ok-bg); color: #145c33; }
+  .msg.bad { display: block; background: var(--bad-bg); color: #8f2222; }
+  .msg.info { display: block; background: var(--accent-bg); color: #1d3b8f; }
+  .toggles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .toggle { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; user-select: none; text-align: center; }
+  .toggle b { display: block; }
+  .toggle small { color: var(--muted); }
+  .toggle.on { border-color: #bfe3cc; background: var(--ok-bg); }
+  .toggle.off { border-color: #f1b5b5; background: var(--bad-bg); }
+  .stats { display: flex; gap: 14px; font-size: 13.5px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+  .stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .note { font-size: 13px; color: var(--muted); }
+  .empty { color: var(--muted); padding: 10px 0; }
+  .notif { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .notif .top { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+  .notif .who { font-weight: 600; }
+  .notif .meta { color: var(--muted); font-size: 13px; }
+  .notif .body { margin: 4px 0 8px; font-size: 14px; }
+  .flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+  .chip { padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+  .chip.done { background: var(--ok-bg); border-color: #bfe3cc; color: #145c33; }
+  .chip.wait { background: var(--warn-bg); border-color: #f3d49b; color: #7a4a00; }
+  .chip.dead { background: var(--bad-bg); border-color: #f1b5b5; color: #8f2222; }
+  .chip.pending { color: var(--muted); }
+  .arrow { color: var(--muted); }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Konsola e njoftimeve</h1>
+    <div class="sub">Sistemi i vërtetë, i përdorur si nga një aplikacion klient · <span class="badge" id="target">…</span></div>
+  </div>
+  <nav><a href="/">Paneli F2 (demot)</a><a href="/k8s">Paneli F3 (Kubernetes)</a></nav>
+</header>
+
+<main>
+  <div>
+    <div class="card">
+      <h2>Dërgo një njoftim</h2>
+      <p class="why">Si një aplikacion që i dërgon një përdoruesi kod OTP, ofertë ose njoftim. Sistemi vendos kanalet sipas preferencave.</p>
+      <div class="row2">
+        <div><label for="app">Aplikacioni</label><input id="app" value="web-shop"></div>
+        <div><label for="rcpt">Marrësi</label><input id="rcpt" value="ana"></div>
+      </div>
+      <div class="row2">
+        <div><label for="type">Lloji</label>
+          <select id="type"><option value="otp">otp (kod hyrjeje)</option><option value="alert">alert</option><option value="promo">promo (ofertë)</option></select></div>
+        <div><label for="prio">Prioriteti</label>
+          <select id="prio"><option value="high">high → sms + email</option><option value="normal" selected>normal → email + push</option><option value="low">low → email + push</option></select></div>
+      </div>
+      <label for="body">Mesazhi</label>
+      <textarea id="body">Kodi juaj i hyrjes është 482913</textarea>
+      <div class="buttons">
+        <button id="send">Dërgo</button>
+        <button class="secondary" id="resend" disabled title="I njëjti Idempotency-Key si dërgimi i fundit">Dërgo sërish (i njëjti çelës)</button>
+      </div>
+      <div class="msg" id="send-msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Preferencat e marrësit</h2>
+      <p class="why">Cilat kanale lejon <b id="pref-who">ana</b>. Pa preferenca vlejnë rregullat sipas prioritetit.</p>
+      <div class="toggles" id="pref-toggles"></div>
+      <div class="buttons"><button id="pref-save">Ruaj preferencat</button><button class="secondary" id="pref-load">Lexo</button></div>
+      <div class="msg" id="pref-msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Ofruesit (email, SMS, push)</h2>
+      <p class="why">Kliko një ofrues për ta "rrëzuar". Mesazhet riprovohen deri në afatin 55 s, pastaj shkojnë në DLQ.</p>
+      <div class="toggles" id="prov-toggles"></div>
+      <div class="stats" id="prov-stats"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Njoftimet e dërguara</h2>
+      <p class="why">Rruga e secilit, live nga regjistri i auditimit (<code>dlq-audit</code>): pranuar → zgjedhur kanalet → dërguar te secili kanal.</p>
+      <div id="list"><div class="empty">Ende asnjë. Dërgo një njoftim nga formulari.</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Letrat e vdekura (DLQ)</h2>
+      <p class="why">Dërgimet që dështuan përfundimisht. "Riderdhe" i dërgon sërish, por vetëm nëse nuk janë dërguar ndërkohë (pyet <code>channel-workers</code>).</p>
+      <div id="dlq"><div class="empty">Bosh.</div></div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const CH = ['email', 'sms', 'push'];
+  const CH_LABEL = { email: 'Email', sms: 'SMS', push: 'Push' };
+  let config = { target: 'compose', services: [] };
+  const sent = [];          // { id, key, rcpt, type, prio, body, at, events, done }
+  let lastKey = null; let lastPayload = null;
+
+  async function api(svc, path, opts = {}) {
+    const res = await fetch(`/api/svc/${svc}/${path}`, {
+      method: opts.method || 'GET',
+      headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    let body = null;
+    try { body = await res.json(); } catch { /* bosh */ }
+    return { status: res.status, body };
+  }
+
+  function show(el, kind, text) { el.className = `msg ${kind}`; el.textContent = text; }
+
+  // ---------- dërgimi ----------
+  function payload() {
+    return { app_id: $('#app').value.trim(), recipient_id: $('#rcpt').value.trim(), type: $('#type').value,
+      priority: $('#prio').value, payload: { body: $('#body').value } };
+  }
+
+  async function send(key, p) {
+    const r = await api('intake', 'v1/notifications', { method: 'POST', headers: { 'idempotency-key': key }, body: p });
+    const msg = $('#send-msg');
+    if (r.status === 202) {
+      show(msg, 'ok', `202 Accepted · notification_id ${r.body.notification_id}`);
+      sent.unshift({ id: r.body.notification_id, key, rcpt: p.recipient_id, type: p.type, prio: p.priority, body: p.payload.body,
+        at: Date.now(), events: [], done: false });
+      renderList(); track();
+    } else if (r.status === 200) {
+      show(msg, 'info', `200 OK · i njëjti Idempotency-Key: kthehet i njëjti njoftim (${r.body.notification_id}), nuk dërgohet dy herë`);
+    } else {
+      show(msg, 'bad', `${r.status} · ${(r.body && (r.body.detail || r.body.title)) || 'gabim'}`);
+    }
+  }
+
+  $('#send').onclick = () => {
+    lastKey = `console-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+    lastPayload = payload();
+    $('#resend').disabled = false;
+    send(lastKey, lastPayload);
+  };
+  $('#resend').onclick = () => lastKey && send(lastKey, lastPayload);
+
+  // ---------- gjurmimi ----------
+  function channelState(n, ch) {
+    const routed = n.events.find((e) => e.state === 'ROUTED');
+    const chans = routed && /channels=([a-z,]+)/.exec(routed.detail || '');
+    if (routed && chans && !chans[1].split(',').includes(ch)) return null;      // ky kanal nuk u zgjodh
+    if (!routed) return { cls: 'pending', text: `${CH_LABEL[ch]} …` };
+    const mine = n.events.filter((e) => e.delivery_id === `${n.id}:${ch}`);
+    const last = mine[mine.length - 1];
+    if (!last) return { cls: 'wait', text: `${CH_LABEL[ch]} · po dërgohet` };
+    if (last.state === 'SENT') return { cls: 'done', text: `${CH_LABEL[ch]} ✓ dërguar` };
+    if (last.state === 'DEAD') return { cls: 'dead', text: `${CH_LABEL[ch]} ✗ DLQ (${last.detail || ''})` };
+    return { cls: 'wait', text: `${CH_LABEL[ch]} · ${last.state}` };
+  }
+
+  function renderList() {
+    if (!sent.length) return;
+    $('#list').innerHTML = sent.map((n) => {
+      const accepted = n.events.some((e) => e.state === 'ACCEPTED');
+      const routed = n.events.find((e) => e.state === 'ROUTED');
+      const chips = CH.map((ch) => channelState(n, ch)).filter(Boolean)
+        .map((s) => `<span class="chip ${s.cls}">${esc(s.text)}</span>`).join('');
+      const secs = Math.round((Date.now() - n.at) / 1000);
+      return `<div class="notif">
+        <div class="top"><span class="who">→ ${esc(n.rcpt)}</span><span class="meta">${esc(n.type)} · ${esc(n.prio)} · ${new Date(n.at).toLocaleTimeString()} · ${n.done ? 'përfundoi' : secs + ' s'}</span>
+        <span class="meta"><code>${esc(n.id.slice(0, 8))}</code></span></div>
+        <div class="body">${esc(n.body)}</div>
+        <div class="flow">
+          <span class="chip ${accepted ? 'done' : 'pending'}">Pranuar</span><span class="arrow">→</span>
+          <span class="chip ${routed ? 'done' : 'pending'}">${routed ? 'Kanalet: ' + esc((/channels=([a-z,]+)/.exec(routed.detail || '') || [, 'asnjë'])[1].replace(/,/g, ', ')) : 'Zgjedh kanalet'}</span><span class="arrow">→</span>
+          ${chips || '<span class="chip pending">…</span>'}
+        </div></div>`;
+    }).join('');
+  }
+
+  let tracking = false;
+  async function track() {
+    if (tracking) return;
+    tracking = true;
+    try {
+      for (const n of sent.filter((x) => !x.done)) {
+        const r = await api('dlq', `v1/audit/notifications/${n.id}`);
+        if (r.status === 200) n.events = r.body.events;
+        const routed = n.events.find((e) => e.state === 'ROUTED');
+        const chans = routed ? ((/channels=([a-z,]+)/.exec(routed.detail || '') || [, ''])[1].split(',').filter(Boolean)) : null;
+        const final = chans && chans.every((ch) => ['SENT', 'DEAD'].includes((n.events.filter((e) => e.delivery_id === `${n.id}:${ch}`).pop() || {}).state));
+        if ((final && Date.now() - n.at > 2000) || Date.now() - n.at > 180000) n.done = true;
+      }
+      renderList();
+    } finally { tracking = false; }
+  }
+  setInterval(track, 1500);
+
+  // ---------- preferencat ----------
+  let prefs = { email: true, sms: true, push: true };
+  let prefsFor = null;   // për cilin marrës janë lexuar preferencat
+  let edits = 0;         // rritet me çdo klikim: një lexim që kthehet më vonë nuk i mbishkruan klikimet
+  function renderPrefs() {
+    $('#pref-who').textContent = $('#rcpt').value.trim() || '—';
+    $('#pref-toggles').innerHTML = CH.map((ch) =>
+      `<div class="toggle ${prefs[ch] ? 'on' : 'off'}" data-ch="${ch}"><b>${CH_LABEL[ch]}</b><small>${prefs[ch] ? 'lejohet' : 'ndalur'}</small></div>`).join('');
+    document.querySelectorAll('#pref-toggles .toggle').forEach((t) => { t.onclick = () => { edits++; prefs[t.dataset.ch] = !prefs[t.dataset.ch]; renderPrefs(); }; });
+  }
+  async function loadPrefs(force) {
+    const who0 = $('#rcpt').value.trim();
+    if (force !== true && who0 === prefsFor) { renderPrefs(); return; }
+    prefsFor = who0;
+    if (!config.services.includes('router')) { show($('#pref-msg'), 'info', 'Preferencat arrihen vetëm me Docker Compose (preference-router :8082).'); return; }
+    const who = $('#rcpt').value.trim();
+    const seen = edits;
+    const r = await api('router', `v1/preferences/${encodeURIComponent(who)}`);
+    if (edits !== seen) { renderPrefs(); return; }   // përdoruesi klikoi ndërkohë: mbaj zgjedhjen e tij
+    if (r.status === 200) {
+      for (const ch of CH) prefs[ch] = !!(r.body.channels[ch] && r.body.channels[ch].enabled !== false);
+      show($('#pref-msg'), 'info', `Preferencat e ruajtura për ${who}.`);
+    } else if (r.status === 404) {
+      prefs = { email: true, sms: true, push: true };
+      show($('#pref-msg'), 'info', `${who} nuk ka preferenca: high → sms + email, të tjerat → email + push.`);
+    } else show($('#pref-msg'), 'bad', `${r.status} · ${(r.body && r.body.detail) || 'gabim'}`);
+    renderPrefs();
+  }
+  $('#pref-load').onclick = () => loadPrefs(true);
+  $('#pref-save').onclick = async () => {
+    const who = $('#rcpt').value.trim();
+    const channels = Object.fromEntries(CH.map((ch) => [ch, { enabled: prefs[ch] }]));
+    const r = await api('router', `v1/preferences/${encodeURIComponent(who)}`, { method: 'PUT', body: { channels } });
+    if (r.status === 200) show($('#pref-msg'), 'ok', `U ruajt: ${who} merr ${CH.filter((c) => prefs[c]).map((c) => CH_LABEL[c]).join(', ') || 'asgjë'}. Njoftimi i radhës i ndjek këto.`);
+    else show($('#pref-msg'), 'bad', `${r.status} · ${(r.body && r.body.detail) || 'gabim'}`);
+  };
+  $('#rcpt').addEventListener('change', loadPrefs);
+
+  // ---------- ofruesit ----------
+  let failing = [];
+  async function loadProviders() {
+    const r = await api('provider', 'admin/sent');
+    if (r.status !== 200) { $('#prov-stats').textContent = 'Ofruesi i rremë nuk përgjigjet.'; return; }
+    failing = r.body.failing || [];
+    $('#prov-toggles').innerHTML = CH.map((ch) => {
+      const down = failing.includes(ch);
+      return `<div class="toggle ${down ? 'off' : 'on'}" data-ch="${ch}"><b>${CH_LABEL[ch]}</b><small>${down ? 'POSHTË (503)' : 'punon'}</small></div>`;
+    }).join('');
+    document.querySelectorAll('#prov-toggles .toggle').forEach((t) => {
+      t.onclick = async () => {
+        await api('provider', 'admin/fail', { method: 'POST', body: { channel: t.dataset.ch, on: !failing.includes(t.dataset.ch) } });
+        loadProviders();
+      };
+    });
+    const byCh = {};
+    for (const id of Object.keys(r.body.by_delivery || {})) { const ch = id.split(':')[1]; byCh[ch] = (byCh[ch] || 0) + 1; }
+    $('#prov-stats').innerHTML = `Dërguar: ${CH.map((c) => `${CH_LABEL[c]} <b>${byCh[c] || 0}</b>`).join(' · ')} · dyfishime <b>${r.body.duplicates}</b>`;
+  }
+  setInterval(loadProviders, 3000);
+
+  // ---------- DLQ ----------
+  async function loadDlq() {
+    const r = await api('dlq', 'v1/dlq?limit=20');
+    if (r.status !== 200) { $('#dlq').innerHTML = '<div class="empty">dlq-audit nuk përgjigjet.</div>'; return; }
+    if (!r.body.items.length) { $('#dlq').innerHTML = '<div class="empty">Bosh: asnjë dërgim nuk ka dështuar përfundimisht.</div>'; return; }
+    $('#dlq').innerHTML = `<table><thead><tr><th>Dërgimi</th><th>Kanali</th><th>Arsyeja</th><th>Tentativa</th><th>Kur</th><th></th></tr></thead><tbody>${
+      r.body.items.map((d) => `<tr><td><code>${esc(d.notification_id.slice(0, 8))}</code></td><td>${esc(CH_LABEL[d.channel] || d.channel)}</td>
+        <td>${esc(d.reason)}</td><td>${esc(d.attempt)}</td><td>${new Date(d.dead_at).toLocaleTimeString()}</td>
+        <td>${d.redriven_at ? '<span class="note">riderdhur</span>' : `<button class="small secondary" data-redrive="${esc(d.delivery_id)}">Riderdhe</button>`}</td></tr>`).join('')
+    }</tbody></table><div class="msg" id="dlq-msg"></div>`;
+    document.querySelectorAll('[data-redrive]').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        const res = await api('dlq', `v1/dlq/${encodeURIComponent(b.dataset.redrive)}/redrive`, { method: 'POST' });
+        const ok = res.status === 202;
+        show($('#dlq-msg'), ok ? 'ok' : 'bad', ok ? 'U riderdh: dërgimi po provohet sërish (shih listën e njoftimeve).'
+          : `${res.status} · ${(res.body && res.body.detail) || 'gabim'}`);
+        const n = sent.find((x) => b.dataset.redrive.startsWith(x.id));
+        if (ok && n) { n.done = false; n.at = Date.now(); }
+        setTimeout(loadDlq, 1500);
+      };
+    });
+  }
+  setInterval(loadDlq, 4000);
+
+  (async () => {
+    try { config = await (await fetch('/api/console/config')).json(); } catch { /* */ }
+    $('#target').textContent = config.target === 'k8s' ? 'Kubernetes (kind)' : 'Docker Compose';
+    renderPrefs(); loadPrefs(); loadProviders(); loadDlq();
+  })();
+</script>
+</body>
+</html>

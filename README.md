@@ -1,5 +1,7 @@
 # Njoftimet multi-kanal
 
+[![CI](https://github.com/BeharXhosha/multi-channel-notification-system/actions/workflows/ci.yml/badge.svg)](https://github.com/BeharXhosha/multi-channel-notification-system/actions/workflows/ci.yml)
+
 Një shërbim që dërgon **email, SMS dhe push** për aplikacionet e tjera. Aplikacioni bën një kërkesë të vetme (`POST /v1/notifications`), sistemi vendos në cilat kanale shkon sipas preferencave të marrësit, e dërgon, e riprovon kur dështon dhe e vë në DLQ nëse nuk ka shpresë — pa e dërguar kurrë dy herë te marrësi.
 
 ## Sfida kryesore
@@ -70,9 +72,34 @@ Nga laptopi: `intake-api` → http://127.0.0.1:30081 · `dlq-audit` → http://1
 | `bash scripts/demo/f3-readiness.sh` | Postgres bie → pod-et jo gati (0/1), hiqen nga Service-i, `RESTARTS` mbetet 0 |
 | `node scripts/load.js --rps 50 --duration 30` | Vetëm ngarkesa (te `127.0.0.1:30081`) |
 
-**Probleme të njohura në Windows:** nëse `kind load docker-image` dështon me *"content digest … not found"*, çaktivizoni te Docker Desktop → Settings → General → *"Use containerd for pulling and storing images"*, ose përdorni Kubernetes-in e Docker Desktop me `EXISTING=1 bash scripts/deploy-kind.sh`.
+**Probleme të njohura në Windows:** nëse kind ndalet te *"Starting control-plane"* me paralajmërimin *"cgroup v1 is deprecated"*, sigurohuni që po përdorni `deploy/kind/kind-config.yaml` (fikson Kubernetes v1.32, që punon me cgroup v1): `kind delete cluster --name notif` dhe `bash scripts/deploy-kind.sh` sërish. nëse `kind load docker-image` dështon me *"content digest … not found"*, çaktivizoni te Docker Desktop → Settings → General → *"Use containerd for pulling and storing images"*, ose përdorni Kubernetes-in e Docker Desktop me `EXISTING=1 bash scripts/deploy-kind.sh`.
 
 Vendimet: [ADR-008](docs/adr/008-kubernetes-probat-dhe-rolling-update.md) · matjet: [`docs/rolling-update.md`](docs/rolling-update.md).
+
+## CI/CD (F4)
+
+Çdo push (në çdo branch) dhe çdo pull request te `main` kalon nga [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+
+```
+1 · Teste  ──►  2 · Build + push (5 imazhe → ghcr.io)  ──►  3 · Deploy në kind → smoke test → rollback i provuar
+```
+
+Nëse një hap dështon, hapat pas tij **nuk nisen**: një test i thyer nuk arrin kurrë te build-i ose deploy-i.
+
+- **Ekzekutimi i suksesshëm:** {{RUN_LINK}}
+- **Imazhet:** `ghcr.io/beharxhosha/notif/<shërbimi>:<commit-sha>` (tag = commit, kurrë `latest`)
+- **Smoke test:** `bash scripts/smoke.sh`: dërgon një njoftim dhe pret ACCEPTED → ROUTED → SENT (sms + email)
+- **Kthimi mbrapsht:** `kubectl -n notif rollout undo deployment/intake-api`, i provuar në çdo ekzekutim: [`docs/rollback.md`](docs/rollback.md)
+- Vendimet: [ADR-009](docs/adr/009-ci-cd-github-actions.md)
+
+### Rregulli për `main`
+
+Repoja është private pa GitHub Pro, ndaj GitHub nuk e zbaton automatikisht branch protection. Rregulli që ndjekim (dhe që aktivizohet te *Settings → Rules → Rulesets* kur repoja ka Pro / Student Developer Pack):
+
+1. **Asnjë push direkt me kod të patestuar:** ndryshimet bëhen në një branch (`feature/...`) dhe hyjnë në `main` me **pull request**.
+2. **Merge vetëm kur CI është i gjelbër:** kërkohen kontrollet `1 · Teste` dhe `3 · Deploy në kind + smoke + rollback`.
+3. **Pa force-push dhe pa fshirje** të `main` dhe të tag-ëve `f*`.
+4. Ndryshimet vetëm në `docs/**` ose `*.md` nuk nisin pipeline-in (`paths-ignore`).
 
 ## Shërbimet
 
@@ -89,10 +116,11 @@ Vendimet: [ADR-008](docs/adr/008-kubernetes-probat-dhe-rolling-update.md) · mat
 - [`docs/architecture.md`](docs/architecture.md) — C4 niveli 1 dhe 2, pronësia e të dhënave
 - [`docs/communication.md`](docs/communication.md) — harta e komunikimit: thirrje vs ngjarje, timeout, retry, idempotenca
 - [`docs/slo.md`](docs/slo.md) — SLO-të me numra dhe si matën
-- [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (8 ADR)
+- [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (9 ADR)
 - [`docs/risks.md`](docs/risks.md) — rreziqet (9 rreziqe)
 - [`contracts/`](contracts/) — OpenAPI për çdo shërbim dhe JSON Schema për ngjarjet (`contracts/events/`)
 - [`AGENTS.md`](AGENTS.md) — rregullat për agjentin e kodimit
 - [`docs/rolling-update.md`](docs/rolling-update.md) — rolling update i matur nën ngarkesë (F3)
+- [`docs/rollback.md`](docs/rollback.md) — kthimi mbrapsht, i provuar (F4)
 - [`k8s/`](k8s/) — Deployment + Service për çdo shërbim; [`deploy/kind/`](deploy/kind/) — cluster-i kind dhe NodePort-et
-- [`docs/journal/f1.md`](docs/journal/f1.md), [`docs/journal/f2.md`](docs/journal/f2.md), [`docs/journal/f3.md`](docs/journal/f3.md) — ditari i inxhinierit
+- [`docs/journal/f1.md`](docs/journal/f1.md), [`docs/journal/f2.md`](docs/journal/f2.md), [`docs/journal/f3.md`](docs/journal/f3.md), [`docs/journal/f4.md`](docs/journal/f4.md) — ditari i inxhinierit
