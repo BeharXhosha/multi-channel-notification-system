@@ -15,7 +15,10 @@ const fail = (s) => { console.error(`\n\x1b[31m✗ ${s}\x1b[0m\n`); process.exit
 say('Kontrolloj Docker-in');
 const info = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8' });
 if (info.error) fail('Docker nuk u gjet. Instaloni Docker Desktop: https://docs.docker.com/desktop/');
-if (info.status !== 0) fail('Docker nuk punon. Hapni Docker Desktop, prisni "Engine running", pastaj provoni sërish.');
+// Në Windows, kur motori është i fikur, "docker info" mund të kthejë 0 me version bosh: kontrollo të dyja
+if (info.status !== 0 || !info.stdout.trim()) {
+  fail('Docker nuk punon. Hapni Docker Desktop, prisni derisa poshtë majtas të shkruajë "Engine running", pastaj provoni sërish.');
+}
 console.log(`   Docker ${info.stdout.trim()} ✓`);
 
 // 2. Sistemi
