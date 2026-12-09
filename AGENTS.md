@@ -38,6 +38,7 @@ kontrolli/check-fN.sh, kontrolli/_lib.sh   # nga lënda, mos i ndrysho
 
 ## Komandat
 
+- `npm start` — kontrollon Docker-in, `docker compose up --build --wait`, nis panelin dhe hap Konsolën (`start.cmd` në Windows); `npm run stop` e ndal
 - `docker compose up --build -d --wait` — nis broker-in, Postgres, ofruesin e rremë dhe të katër shërbimet
 - `bash scripts/deploy-kind.sh` — cluster-i kind + imazhet + `k8s/`; `bash scripts/rolling-update.sh` — rolling update i matur
 - `bash scripts/smoke.sh` — rruga e plotë pas deploy-it (exit ≠ 0 nëse dështon); `bash scripts/rollback-demo.sh` — version i keq + `rollout undo`

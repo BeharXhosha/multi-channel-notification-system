@@ -17,6 +17,16 @@ Një shërbim që dërgon **email, SMS dhe push** për aplikacionet e tjera. Apl
 
 ## Si niset
 
+**Mënyra më e lehtë:** hapni Docker Desktop, pastaj në dosjen e projektit:
+
+```bash
+npm start
+```
+
+Në Windows mjafton **dy-klik te `start.cmd`**. Komanda kontrollon Docker-in, nis të 7 kontejnerët (`docker compose up --build --wait`), nis panelin dhe hap **Konsolën** (http://localhost:8099/console), ku sistemi përdoret si nga një klient i vërtetë. Ndalja: `Ctrl+C`, pastaj `npm run stop` (ose `stop.cmd`).
+
+Me komanda të veçanta:
+
 ```bash
 git clone https://github.com/BeharXhosha/multi-channel-notification-system.git && cd multi-channel-notification-system
 docker compose up --build -d --wait
@@ -40,6 +50,8 @@ curl localhost:8084/v1/audit/notifications/<notification_id>
 | Komanda | Çka tregon |
 |---|---|
 | `npm run setup` | `npm ci` në çdo shërbim (duhet për `check-f1.sh` dhe `scripts/dev.sh`) |
+| `npm start` | Gjithçka me një komandë: compose + paneli + Konsola në browser |
+| `bash scripts/demo/f4-video.sh` | Menuja e videos F4: push që dështon → push i mirë → rollback → pastrim |
 | `npm run demo` | **Paneli i demove** në browser: http://localhost:8099 — të njëjtat prova si `scripts/demo/`, me butona dhe numra live (për videon) |
 | `npm test` | Contract tests (ngjarjet + thirrja `GET /v1/delivery-ledger`), pa Docker |
 | `bash scripts/demo/1-duplicate.sh` | I njëjti mesazh dy herë → një efekt (HTTP dhe broker) |
