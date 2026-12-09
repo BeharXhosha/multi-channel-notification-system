@@ -12,7 +12,7 @@ function buildAcceptedEvent(n) {
     occurred_at: n.accepted_at,
     schema_version: SCHEMA_VERSION,
     app_id: n.app_id,
-    recipient_id: n.recipient_id,
+    recipientId: n.recipient_id,
     type: n.type,
     priority: n.priority || 'normal',
     payload: n.payload,
