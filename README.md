@@ -86,7 +86,7 @@ Vendimet: [ADR-008](docs/adr/008-kubernetes-probat-dhe-rolling-update.md) · mat
 
 Nëse një hap dështon, hapat pas tij **nuk nisen**: një test i thyer nuk arrin kurrë te build-i ose deploy-i.
 
-- **Ekzekutimi i suksesshëm:** {{RUN_LINK}}
+- **Ekzekutimi i suksesshëm:** [CI · run 48256202738 (main, 8b4aa8c)](https://github.com/BeharXhosha/multi-channel-notification-system/actions/runs/48256202738): Teste ✓ → 5 imazhe ✓ → deploy në kind ✓ → smoke ✓ → rollback ✓, 3 min 50 s. Një push me test të thyer që e ndalon pipeline-in: [run 48255514747](https://github.com/BeharXhosha/multi-channel-notification-system/actions/runs/48255514747) (build dhe deploy: skipped). Repoja është private: linqet hapen për bashkëpunëtorët e repos.
 - **Imazhet:** `ghcr.io/beharxhosha/notif/<shërbimi>:<commit-sha>` (tag = commit, kurrë `latest`)
 - **Smoke test:** `bash scripts/smoke.sh`: dërgon një njoftim dhe pret ACCEPTED → ROUTED → SENT (sms + email)
 - **Kthimi mbrapsht:** `kubectl -n notif rollout undo deployment/intake-api`, i provuar në çdo ekzekutim: [`docs/rollback.md`](docs/rollback.md)
