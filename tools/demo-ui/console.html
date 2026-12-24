@@ -70,7 +70,10 @@
     <h1>Konsola e njoftimeve</h1>
     <div class="sub">Sistemi i vërtetë, i përdorur si nga një aplikacion klient · <span class="badge" id="target">…</span></div>
   </div>
-  <nav><a href="/">Paneli F2 (demot)</a><a href="/k8s">Paneli F3 (Kubernetes)</a></nav>
+  <nav><a href="/">Paneli F2 (demot)</a><a href="/k8s">Paneli F3 (Kubernetes)</a>
+    <a href="http://localhost:3000/d/notif-red" target="_blank" rel="noopener">Grafana (F5)</a>
+    <a href="http://localhost:16686/search" target="_blank" rel="noopener">Jaeger</a>
+    <a href="http://localhost:9090/alerts" target="_blank" rel="noopener">Alarmet</a></nav>
 </header>
 
 <main>
@@ -145,7 +148,7 @@
     });
     let body = null;
     try { body = await res.json(); } catch { /* bosh */ }
-    return { status: res.status, body };
+    return { status: res.status, body, trace: res.headers.get('x-trace-id') };
   }
 
   function show(el, kind, text) { el.className = `msg ${kind}`; el.textContent = text; }
@@ -161,6 +164,15 @@
     const msg = $('#send-msg');
     if (r.status === 202) {
       show(msg, 'ok', `202 Accepted · notification_id ${r.body.notification_id}`);
+      if (r.trace) {
+        // F5: e njëjta gjurmë kalon nëpër të katër shërbimet; Jaeger e shfaq si një pemë span-esh
+        const a = document.createElement('a');
+        a.href = `http://localhost:16686/trace/${r.trace}`;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = ` · shiko gjurmën në Jaeger (${r.trace.slice(0, 8)}…)`;
+        msg.appendChild(a);
+      }
       sent.unshift({ id: r.body.notification_id, key, rcpt: p.recipient_id, type: p.type, prio: p.priority, body: p.payload.body,
         at: Date.now(), events: [], done: false });
       renderList(); track();

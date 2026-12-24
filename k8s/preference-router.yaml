@@ -34,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: preference-router
-          image: notif/preference-router:0.3.0
+          image: notif/preference-router:0.5.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

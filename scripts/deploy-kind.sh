@@ -2,7 +2,7 @@
 # Ngre cluster-in lokal kind "notif" dhe vendos të gjithë sistemin (F3, ADR-008).
 #
 #   bash scripts/deploy-kind.sh             # krijon cluster-in (nëse mungon), ndërton + ngarkon imazhet, aplikon k8s/
-#   bash scripts/deploy-kind.sh image 0.3.1 # ndërton imazhet me tag të ri dhe i ngarkon në cluster (për rolling update)
+#   bash scripts/deploy-kind.sh image 0.5.1 # ndërton imazhet me tag të ri dhe i ngarkon në cluster (për rolling update)
 #   bash scripts/deploy-kind.sh status      # pod-et, shërbimet, /ready
 #   bash scripts/deploy-kind.sh down        # fshin cluster-in
 #   EXISTING=1 bash scripts/deploy-kind.sh  # përdor kontekstin aktual të kubectl (k3s, Docker Desktop) pa kind
@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 CLUSTER=notif
 NS=notif
-VERSION=${NOTIF_VERSION:-0.3.0}
+VERSION=${NOTIF_VERSION:-0.5.0}
 APPS="intake-api preference-router channel-workers dlq-audit"
 INFRA_IMAGES="redis:7.4.12-alpine postgres:16.16-alpine3.24"
 EXISTING=${EXISTING:-0}
@@ -61,7 +61,7 @@ case "${1:-up}" in
     curl -s -m 3 http://127.0.0.1:30081/ready; echo
     exit 0 ;;
   image)
-    TAG=${2:?"përdorimi: bash scripts/deploy-kind.sh image <tag>, p.sh. 0.3.1"}
+    TAG=${2:?"përdorimi: bash scripts/deploy-kind.sh image <tag>, p.sh. 0.5.1"}
     build_images "$TAG"
     imgs=""; for a in $APPS; do imgs="$imgs notif/$a:$TAG"; done
     # shellcheck disable=SC2086
@@ -123,7 +123,7 @@ cat <<EOF
 Hapat e radhës:
   kubectl -n $NS get pods                          # pod-et
   bash scripts/rolling-update.sh                   # rolling update nën ngarkesë (variabël)
-  bash scripts/deploy-kind.sh image 0.3.1 && bash scripts/rolling-update.sh --mode image --tag 0.3.1
+  bash scripts/deploy-kind.sh image 0.5.1 && bash scripts/rolling-update.sh --mode image --tag 0.5.1
   bash scripts/demo/f3-readiness.sh                # çfarë bën readiness kur Postgres bie
   bash scripts/deploy-kind.sh down                 # fshi cluster-in
 EOF

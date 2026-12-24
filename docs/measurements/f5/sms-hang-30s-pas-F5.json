@@ -1,0 +1,168 @@
+{
+  "name": "sms-hang-30s-pas-F5",
+  "measured_at": "2026-12-24T22:51:08.060Z",
+  "fault": "provider-hang:sms",
+  "load": {
+    "rps": 10,
+    "duration_s": 75,
+    "fault_at_s": 15,
+    "fault_for_s": 30,
+    "recipients": 10
+  },
+  "channel_workers": {
+    "version": "0.5.0",
+    "resilience": {
+      "circuit_breaker": true,
+      "retry_jitter": true,
+      "rate_per_s": 200
+    }
+  },
+  "intake": {
+    "para": {
+      "requests": 151,
+      "ok_pct": 100,
+      "p95_ms": 7,
+      "max_ms": 22
+    },
+    "gjate": {
+      "requests": 300,
+      "ok_pct": 100,
+      "p95_ms": 7,
+      "max_ms": 27
+    },
+    "pas": {
+      "requests": 299,
+      "ok_pct": 100,
+      "p95_ms": 8,
+      "max_ms": 25
+    }
+  },
+  "delivery": {
+    "para": {
+      "email": {
+        "deliveries": 151,
+        "sent": 151,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.6
+      },
+      "sms": {
+        "deliveries": 151,
+        "sent": 151,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 32.5
+      },
+      "push": {
+        "deliveries": 151,
+        "sent": 151,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.5
+      }
+    },
+    "gjate": {
+      "email": {
+        "deliveries": 300,
+        "sent": 300,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.5
+      },
+      "sms": {
+        "deliveries": 300,
+        "sent": 300,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 16.2,
+        "p95_s": 29.5,
+        "max_s": 31.6
+      },
+      "push": {
+        "deliveries": 300,
+        "sent": 300,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.5
+      }
+    },
+    "pas": {
+      "email": {
+        "deliveries": 299,
+        "sent": 299,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.5
+      },
+      "sms": {
+        "deliveries": 299,
+        "sent": 299,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 1.4
+      },
+      "push": {
+        "deliveries": 299,
+        "sent": 299,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.5
+      }
+    }
+  },
+  "recovery_s": 2.4,
+  "provider": {
+    "duplicates": 0,
+    "failed_calls_total": {
+      "email": 0,
+      "sms": 5,
+      "push": 0
+    },
+    "failed_calls_during_fault": {
+      "email": 0,
+      "sms": 5,
+      "push": 0
+    },
+    "ok_calls": {
+      "email": 750,
+      "sms": 750,
+      "push": 750
+    },
+    "unique_deliveries": 2250
+  },
+  "timeline": [
+    {
+      "at_s": 15.1,
+      "event": "fault_start provider-hang:sms"
+    },
+    {
+      "at_s": 45.1,
+      "event": "fault_end"
+    }
+  ]
+}

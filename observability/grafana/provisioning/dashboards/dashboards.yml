@@ -1,0 +1,9 @@
+# Dashboard-et ngarkohen nga /var/lib/grafana/dashboards (observability/grafana/dashboards në repo)
+apiVersion: 1
+providers:
+  - name: notif
+    folder: Njoftimet
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

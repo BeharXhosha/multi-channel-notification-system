@@ -1,10 +1,15 @@
 'use strict';
 // Klienti i thirrjes sinkrone dlq-audit → channel-workers: GET /v1/delivery-ledger/{delivery_id}
-// Timeout 500 ms, 2 riprovime (100 ms, 200 ms). GET është idempotent, kështu që riprovimi është i sigurt.
+// Timeout 500 ms, 2 riprovime me exponential backoff + full jitter: pritja = rastësi(0, 100·2^(n−1)) ms,
+// d.m.th. 0–100 ms pastaj 0–200 ms. GET është idempotent, kështu që riprovimi është i sigurt.
+// Gjithsej ≤ 3 × 500 + 300 ms: operatori merr përgjigje (ose 503) brenda ~2 s.
 // parseDeliveryEntry është ana e konsumuesit të kontratës: çka pret dlq-audit nga përgjigjja.
 
 const TIMEOUT_MS = 500;
-const BACKOFF_MS = [100, 200];
+const RETRIES = 2;
+const BACKOFF_BASE_MS = 100;
+const BACKOFF_MS = Array.from({ length: RETRIES }, (_, i) => BACKOFF_BASE_MS * 2 ** i); // tavanet: [100, 200]
+const jittered = (ceilingMs, random = Math.random) => Math.round(random() * ceilingMs); // full jitter
 const STATES = ['SENDING', 'SENT', 'FAILED'];
 const CHANNELS = ['email', 'sms', 'push'];
 
@@ -24,7 +29,7 @@ class LedgerUnavailable extends Error {}
 async function fetchLedger(baseUrl, deliveryId, { fetchImpl = fetch, log = () => {} } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= BACKOFF_MS.length; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt - 1]));
+    if (attempt > 0) await new Promise((r) => setTimeout(r, jittered(BACKOFF_MS[attempt - 1])));
     const t0 = Date.now();
     try {
       const res = await fetchImpl(`${baseUrl}/v1/delivery-ledger/${encodeURIComponent(deliveryId)}`, {
@@ -43,4 +48,4 @@ async function fetchLedger(baseUrl, deliveryId, { fetchImpl = fetch, log = () =>
   throw new LedgerUnavailable(lastErr ? lastErr.message : 'unavailable');
 }
 
-module.exports = { fetchLedger, parseDeliveryEntry, LedgerUnavailable, TIMEOUT_MS, BACKOFF_MS };
+module.exports = { fetchLedger, parseDeliveryEntry, LedgerUnavailable, TIMEOUT_MS, BACKOFF_MS, jittered };

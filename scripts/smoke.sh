@@ -9,6 +9,7 @@
 #   2. POST /v1/notifications (priority high) → 202 + notification_id
 #   3. i njëjti Idempotency-Key përsëri → 200 me të njëjtin notification_id (pa dyfishim)
 #   4. brenda SMOKE_TIMEOUT sekondash auditimi tregon ACCEPTED → ROUTED → SENT për çdo kanal (sms + email)
+#   5. F5: përgjigjja ka x-trace-id, /metrics ekspozon RED dhe SLO-1 (notification_terminal_seconds)
 set -uo pipefail
 
 INTAKE_URL=${INTAKE_URL:-http://127.0.0.1:30081}
@@ -37,11 +38,14 @@ for url in "$INTAKE_URL" "$DLQ_URL"; do
 done
 [ "$FAILED" = 0 ] || { echo "SMOKE: DËSHTOI (shërbimet nuk përgjigjen)"; exit 1; }
 
-# 2. Pranimi
-resp=$(curl -s -m 5 -w '\n%{http_code}' -X POST "$INTAKE_URL/v1/notifications" \
+# 2. Pranimi (-D: header-at ruhen për x-trace-id)
+HDRS=$(mktemp)
+resp=$(curl -s -m 5 -D "$HDRS" -w '\n%{http_code}' -X POST "$INTAKE_URL/v1/notifications" \
   -H 'content-type: application/json' -H "Idempotency-Key: $KEY" -d "$BODY")
 code=$(echo "$resp" | tail -1)
 ID=$(echo "$resp" | head -n -1 | json 'j.notification_id')
+TRACE=$(tr -d '\r' < "$HDRS" | awk 'tolower($1)=="x-trace-id:" {print $2}')
+rm -f "$HDRS"
 if [ "$code" = 202 ] && [ -n "$ID" ]; then pass "POST /v1/notifications → 202 (notification_id $ID)"
 else fail "POST /v1/notifications → $code"; echo "SMOKE: DËSHTOI"; exit 1; fi
 
@@ -64,5 +68,14 @@ case "$states" in *ACCEPTED*) pass "ACCEPTED (intake-api → outbox → Redis)" 
 case "$states" in *ROUTED*) pass "ROUTED (preference-router)" ;; *) fail "ROUTED mungon" ;; esac
 case "$states" in *"SENT:sms"*) pass "SENT sms (channel-workers → ofruesi)" ;; *) fail "SENT sms mungon pas $TIMEOUT s" ;; esac
 case "$states" in *"SENT:email"*) pass "SENT email" ;; *) fail "SENT email mungon pas $TIMEOUT s" ;; esac
+
+# 5. Observabiliteti (F5): gjurma dhe metrikat
+[ ${#TRACE} = 32 ] && pass "x-trace-id $TRACE (OpenTelemetry, e njëjta gjurmë në të katër shërbimet)" || fail "x-trace-id mungon"
+metrics=$(curl -s -m 3 "$INTAKE_URL/metrics")
+echo "$metrics" | grep -q '^http_requests_total{method="POST",route="/v1/notifications",status="202"}' \
+  && pass "intake-api /metrics: http_requests_total (RED)" || fail "intake-api /metrics pa http_requests_total"
+echo "$metrics" | grep -q '^http_request_duration_seconds_bucket{' && pass "intake-api /metrics: histogram i kohëzgjatjes" || fail "histogram mungon"
+curl -s -m 3 "$DLQ_URL/metrics" | grep -q '^notification_terminal_seconds_count{outcome="sent"' \
+  && pass "dlq-audit /metrics: notification_terminal_seconds (SLO-1)" || fail "dlq-audit /metrics pa notification_terminal_seconds"
 
 if [ "$FAILED" = 0 ]; then echo "SMOKE: OK"; exit 0; else echo "SMOKE: DËSHTOI"; exit 1; fi

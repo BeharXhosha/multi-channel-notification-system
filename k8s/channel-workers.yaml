@@ -34,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: channel-workers
-          image: notif/channel-workers:0.3.0
+          image: notif/channel-workers:0.5.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

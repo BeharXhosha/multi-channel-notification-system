@@ -2,6 +2,9 @@
 // preference-router — preferencat e marrësit dhe routing/fan-out
 // Konsumon notifications.accepted, publikon një detyrë për kanal në delivery.<channel> dhe ROUTED në audit.events.
 
+// tracing duhet të ngarkohet i pari: auto-instrumentimi arnon http, pg dhe ioredis kur ngarkohen
+const { traceFields, currentTraceparent, shutdownTracing } = require('./tracing');
+const metrics = require('./metrics');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,7 +16,7 @@ const { CHANNELS, parseAccepted, resolveChannels, buildDeliveryEvents, buildRout
 
 const SERVICE = 'preference-router';
 // Versioni vjen nga imazhi (Dockerfile: ARG APP_VERSION), që rolling update i një imazhi të ri të duket te /health
-const VERSION = process.env.APP_VERSION || '0.3.0';
+const VERSION = process.env.APP_VERSION || '0.5.0';
 const PORT = Number(process.env.PORT || 8082);
 const DATABASE_URL = process.env.DATABASE_URL || 'postgres://router:router_dev@localhost:5432/router';
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -23,23 +26,36 @@ const MAX_BODY = 64 * 1024;
 const startedAt = Date.now();
 
 const stats = { routed: 0, deliveries_published: 0, db_ready: false };
+const routedTotal = metrics.counter('notifications_routed_total', 'Njoftime të shpërndara në kanale', []);
+const fanoutTotal = metrics.counter('deliveries_published_total', 'Detyra të publikuara sipas kanalit', ['channel']);
+metrics.gauge('redis_connected', '1 kur lidhja me Redis është gati', [], (g) => g.set(redis.status === 'ready' ? 1 : 0));
 
+// Çdo rresht logu mban trace_id (dhe span_id) të kërkesës/mesazhit aktual: kërkimi në log → gjurma në Jaeger
 function log(event, fields = {}) {
-  console.log(JSON.stringify({ ts: new Date().toISOString(), service: SERVICE, event, ...fields }));
+  console.log(JSON.stringify({ ts: new Date().toISOString(), service: SERVICE, event, ...traceFields(), ...fields }));
 }
 
-// connectionTimeoutMillis: pa të, një kërkesë pret pafundësisht kur Postgres nuk arrihet
-const pool = new Pool({ connectionString: DATABASE_URL, max: 10, connectionTimeoutMillis: 3000 });
+// connectionTimeoutMillis: pa të, një kërkesë pret pafundësisht kur Postgres nuk arrihet.
+// statement_timeout/query_timeout (F5): edhe një pyetje që ngec ka kufi.
+const pool = new Pool({ connectionString: DATABASE_URL, max: 10, connectionTimeoutMillis: 3000, statement_timeout: 5000, query_timeout: 6000 });
 pool.on('error', (err) => log('db_pool_error', { error: err.message }));
 // Edhe lidhja që është "e marrë hua" (pool.connect, në mes të një transaksioni) lëshon 'error' kur Postgres ndalet.
 // Pa këtë dëgjues Node e rrëzon procesin ("Unhandled 'error' event"); me të, kërkesa dështon dhe procesi vazhdon.
 pool.on('connect', (client) => client.on('error', (err) => log('db_client_error', { error: err.message })));
-const redis = new Redis(REDIS_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
+// commandTimeout: një Redis që ngec (jo që bie) nuk na bllokon. Rilidhja: backoff me jitter, tavan 2 s.
+const redis = new Redis(REDIS_URL, {
+  enableOfflineQueue: false,
+  maxRetriesPerRequest: 1,
+  commandTimeout: 2000,
+  retryStrategy: (times) => Math.round(Math.min(2000, 50 * 2 ** times) * (0.5 + Math.random() / 2)),
+});
 redis.on('error', (err) => log('redis_error', { error: err.message }));
 
+// x-trace-id: klienti (ose Konsola) e merr ID-në e gjurmës dhe e gjen kërkesën në Jaeger dhe në log
 function send(res, status, body, type = 'application/json') {
   const data = JSON.stringify(body);
-  res.writeHead(status, { 'content-type': type, 'content-length': Buffer.byteLength(data) });
+  const { trace_id: traceId } = traceFields();
+  res.writeHead(status, { 'content-type': type, 'content-length': Buffer.byteLength(data), ...(traceId ? { 'x-trace-id': traceId } : {}) });
   res.end(data);
 }
 
@@ -79,15 +95,22 @@ async function onAccepted(evt) {
   const deliveries = buildDeliveryEvents(accepted, channels);
   const audit = buildRoutedAudit(accepted, channels);
 
+  // traceparent i span-it "process notifications.accepted": channel-workers e vazhdon të njëjtën gjurmë
+  const traceparent = currentTraceparent() || '';
   const tx = redis.multi();
   for (const d of deliveries) {
-    tx.xadd(d.stream, 'MAXLEN', '~', STREAM_MAXLEN, '*', 'event_id', d.event.event_id, 'data', JSON.stringify(d.event));
+    tx.xadd(d.stream, 'MAXLEN', '~', STREAM_MAXLEN, '*', 'event_id', d.event.event_id, 'data', JSON.stringify(d.event),
+      'traceparent', traceparent);
   }
-  tx.xadd('audit.events', 'MAXLEN', '~', STREAM_MAXLEN, '*', 'event_id', audit.event_id, 'data', JSON.stringify(audit));
+  tx.xadd('audit.events', 'MAXLEN', '~', STREAM_MAXLEN, '*', 'event_id', audit.event_id, 'data', JSON.stringify(audit),
+    'traceparent', traceparent);
   await tx.exec();
 
   stats.routed++;
   stats.deliveries_published += deliveries.length;
+  routedTotal.inc();
+  for (const ch of channels) fanoutTotal.inc({ channel: ch });
+  if (channels.length === 0) fanoutTotal.inc({ channel: 'none' });
   log('routed', { notification_id: accepted.notification_id, recipient_id: accepted.recipient_id, channels });
 }
 
@@ -114,7 +137,11 @@ function validPrefs(body) {
 const lifecycle = createLifecycle({ pool, log, isMigrated: () => stats.db_ready });
 
 // ---------- HTTP ----------
-const server = http.createServer(async (req, res) => {
+const ROUTES = [
+  [/^\/health$/, '/health'], [/^\/ready$/, '/ready'],
+  [/^\/v1\/preferences\/[^/]+$/, '/v1/preferences/:recipient_id'], [/^\/v1\/routes\/resolve$/, '/v1/routes/resolve'],
+];
+const server = http.createServer(metrics.instrumentHttp(ROUTES, async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
   if (req.method === 'GET' && url.pathname === '/health') {
@@ -170,7 +197,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   return problem(res, 404, 'Not Found', `${req.method} ${url.pathname}`);
-});
+}));
 
 server.listen(PORT, () => log('listening', { port: PORT }));
 const consumer = startConsumer({
@@ -180,5 +207,5 @@ migrate();
 
 lifecycle.attach(server, {
   beforeClose: [() => consumer.stop()], // mesazhi në punë mbaron; të tjerët i merr pod-i tjetër (XAUTOCLAIM)
-  afterClose: [() => pool.end(), () => redis.quit()],
+  afterClose: [() => pool.end(), () => redis.quit(), () => shutdownTracing()],
 });

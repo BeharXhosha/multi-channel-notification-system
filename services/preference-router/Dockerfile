@@ -12,10 +12,10 @@ RUN addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app
 COPY --from=deps /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /usr/lib/
 COPY --from=deps /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
-ARG APP_VERSION=0.3.0
+ARG APP_VERSION=0.5.0
 ENV NODE_ENV=production PORT=8082 APP_VERSION=$APP_VERSION
 COPY --from=deps /app/node_modules ./node_modules
-COPY *.js *.sql ./
+COPY package.json *.js *.sql ./
 # UID numerik: Kubernetes (runAsNonRoot) mund ta verifikojë që nuk është root
 USER 10001:10001
 EXPOSE 8082

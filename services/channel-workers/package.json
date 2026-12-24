@@ -1,6 +1,6 @@
 {
   "name": "channel-workers",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Punëtorët e kanaleve email/SMS/push, retry, circuit breaker, rate limit",
   "main": "server.js",
@@ -11,6 +11,17 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.2.0",
+    "@opentelemetry/core": "3.2.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
+    "@opentelemetry/instrumentation": "0.303.0",
+    "@opentelemetry/instrumentation-http": "0.303.0",
+    "@opentelemetry/instrumentation-ioredis": "0.75.0",
+    "@opentelemetry/instrumentation-pg": "0.80.0",
+    "@opentelemetry/instrumentation-undici": "0.37.0",
+    "@opentelemetry/resources": "3.2.0",
+    "@opentelemetry/sdk-trace": "3.2.0",
     "ioredis": "^5.4.1",
     "pg": "^8.13.1"
   }

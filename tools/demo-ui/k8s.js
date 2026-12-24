@@ -156,7 +156,7 @@ const actions = {
   async 'rolling-image'({ deployment = 'intake-api', tag, rps = 100, duration = 60 }) {
     const targets = deployment === 'all' ? APPS : [deployment];
     const current = (state.deployments.find((d) => d.name === targets[0]) || {}).image || '';
-    const next = tag || (current.endsWith(':0.3.1') ? '0.3.0' : '0.3.1');
+    const next = tag || (current.endsWith(':0.5.1') ? '0.5.0' : '0.5.1');
     if (!startLoad(rps, duration)) return 'Një ngarkesë po punon tashmë.';
     await sleep(5000);
     for (const d of targets) await kubectl(['set', 'image', `deployment/${d}`, `${d}=notif/${d}:${next}`]);

@@ -23,7 +23,7 @@ Një shërbim që dërgon **email, SMS dhe push** për aplikacionet e tjera. Apl
 npm start
 ```
 
-Në Windows mjafton **dy-klik te `start.cmd`**. Komanda kontrollon Docker-in, nis të 7 kontejnerët (`docker compose up --build --wait`), nis panelin dhe hap **Konsolën** (http://localhost:8099/console), ku sistemi përdoret si nga një klient i vërtetë. Ndalja: `Ctrl+C`, pastaj `npm run stop` (ose `stop.cmd`).
+Në Windows mjafton **dy-klik te `start.cmd`**. Komanda kontrollon Docker-in, nis të 10 kontejnerët (`docker compose up --build --wait`, me Prometheus, Grafana dhe Jaeger), nis panelin dhe hap **Konsolën** (http://localhost:8099/console), ku sistemi përdoret si nga një klient i vërtetë. Ndalja: `Ctrl+C`, pastaj `npm run stop` (ose `stop.cmd`).
 
 **Mesazhe të vërteta në telefonin dhe email-in tuaj:** `npm run start:real` (ose `start-real.cmd`), me email përmes Gmail, SMS përmes Twilio/Telegram dhe push përmes aplikacionit ntfy. Udhëzimet hap pas hapi: [`docs/kanalet-reale.md`](docs/kanalet-reale.md).
 
@@ -53,6 +53,7 @@ curl localhost:8084/v1/audit/notifications/<notification_id>
 |---|---|
 | `npm run setup` | `npm ci` në çdo shërbim (duhet për `check-f1.sh` dhe `scripts/dev.sh`) |
 | `npm start` | Gjithçka me një komandë: compose + paneli + Konsola në browser |
+| `bash scripts/demo/f5-chaos.sh redis` | F5: Redis poshtë 30 s nën ngarkesë (`sms` = ofruesi ngec, `worker` = channel-workers ndalet); shikojeni në Grafana |
 | `bash scripts/demo/f4-video.sh` | Menuja e videos F4: push që dështon → push i mirë → rollback → pastrim |
 | `npm run demo` | **Paneli i demove** në browser: http://localhost:8099 — të njëjtat prova si `scripts/demo/`, me butona dhe numra live (për videon) |
 | `npm test` | Contract tests (ngjarjet + thirrja `GET /v1/delivery-ledger`), pa Docker |
@@ -115,6 +116,21 @@ Repoja është private pa GitHub Pro, ndaj GitHub nuk e zbaton automatikisht bra
 3. **Pa force-push dhe pa fshirje** të `main` dhe të tag-ëve `f*`.
 4. Ndryshimet vetëm në `docs/**` ose `*.md` nuk nisin pipeline-in (`paths-ignore`).
 
+## Rezilienca + observabiliteti (F5)
+
+Pas `npm start` (ose `docker compose up --build -d --wait`):
+
+| Mjeti | Adresa | Çka tregon |
+|---|---|---|
+| **Grafana** | http://localhost:3000 | Paneli *Njoftimet · RED*: shërbimet, Redis, breaker-at, alarmet, Rate · Errors · Duration, koha deri në SENT |
+| **Prometheus** | http://localhost:9090/alerts | 10 alarme (`observability/rules.yml`): `RedisUnreachable`, `OutboxBacklog`, `CircuitBreakerOpen`, `TerminalSLOBreached`… |
+| **Jaeger** | http://localhost:16686 | Gjurmët: një njoftim = një gjurmë nëpër 4 shërbime. Konsola tregon lidhjen pas çdo dërgimi |
+
+- **Rezilienca:** timeout në çdo thirrje (ofruesi 3 s, Redis 2 s, Postgres 5 s) · riprovim me backoff eksponencial + *full jitter* (1–16 s) · circuit breaker për ofrues (5 dështime → OPEN 15 s) · bulkhead (një cikël për stream) · riprovim i sigurt përmes librit `(notification_id, channel)`.
+- **Loget:** çdo rresht ka `trace_id`; çdo përgjigje HTTP ka header-in `x-trace-id`.
+- **Kaosi** (`node chaos/experiment.js --fault stop:redis|provider-hang:sms|…`): Redis poshtë 30 s → API 100 % 202, rikuperim **4,7 s**, 0 humbje, 0 dyfishime. Ofruesi SMS ngec 30 s → email/push p95 **27–29 s → 0,5 s** pas F5. Raportet: [`docs/chaos/`](docs/chaos/).
+- Vendimet: [ADR-011](docs/adr/011-observabiliteti-opentelemetry.md) · udhëzuesi: [`docs/observability.md`](docs/observability.md)
+
 ## Shërbimet
 
 | Shërbimi | Porta | Roli | Zotëron të dhënat |
@@ -131,12 +147,14 @@ Repoja është private pa GitHub Pro, ndaj GitHub nuk e zbaton automatikisht bra
 - [`docs/architecture.md`](docs/architecture.md) — C4 niveli 1 dhe 2, pronësia e të dhënave
 - [`docs/communication.md`](docs/communication.md) — harta e komunikimit: thirrje vs ngjarje, timeout, retry, idempotenca
 - [`docs/slo.md`](docs/slo.md) — SLO-të me numra dhe si matën
-- [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (10 ADR)
+- [`docs/adr/`](docs/adr/) — vendimet e arkitekturës (11 ADR)
 - [`docs/risks.md`](docs/risks.md) — rreziqet (9 rreziqe)
 - [`contracts/`](contracts/) — OpenAPI për çdo shërbim dhe JSON Schema për ngjarjet (`contracts/events/`)
 - [`AGENTS.md`](AGENTS.md) — rregullat për agjentin e kodimit
 - [`docs/rolling-update.md`](docs/rolling-update.md) — rolling update i matur nën ngarkesë (F3)
 - [`docs/rollback.md`](docs/rollback.md) — kthimi mbrapsht, i provuar (F4)
+- [`docs/observability.md`](docs/observability.md) — Prometheus, Grafana, Jaeger, alarmet dhe rezilienca (F5)
+- [`docs/chaos/`](docs/chaos/) — eksperimentet chaos me hipotezë dhe numra para/pas (F5)
 - [`docs/kanalet-reale.md`](docs/kanalet-reale.md) — email, SMS dhe push të vërtetë në telefonin tuaj
 - [`k8s/`](k8s/) — Deployment + Service për çdo shërbim; [`deploy/kind/`](deploy/kind/) — cluster-i kind dhe NodePort-et
-- [`docs/journal/f1.md`](docs/journal/f1.md), [`docs/journal/f2.md`](docs/journal/f2.md), [`docs/journal/f3.md`](docs/journal/f3.md), [`docs/journal/f4.md`](docs/journal/f4.md) — ditari i inxhinierit
+- [`docs/journal/f1.md`](docs/journal/f1.md), [`docs/journal/f2.md`](docs/journal/f2.md), [`docs/journal/f3.md`](docs/journal/f3.md), [`docs/journal/f4.md`](docs/journal/f4.md), [`docs/journal/f5.md`](docs/journal/f5.md) — ditari i inxhinierit

@@ -33,7 +33,9 @@ async function proxy(req, res, name, rest, search) {
   try {
     const r = await fetch(`${base}/${rest}${search}`, { method: req.method, headers, body, signal: AbortSignal.timeout(5000) });
     const buf = Buffer.from(await r.arrayBuffer());
-    res.writeHead(r.status, { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' });
+    const trace = r.headers.get('x-trace-id'); // F5: ID-ja e gjurmës (OpenTelemetry) kalon te shfletuesi
+    res.writeHead(r.status, { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store',
+      ...(trace ? { 'x-trace-id': trace } : {}) });
     res.end(buf);
   } catch (err) {
     res.writeHead(502, { 'content-type': 'application/json' });

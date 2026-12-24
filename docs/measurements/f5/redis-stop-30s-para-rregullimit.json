@@ -1,0 +1,169 @@
+{
+  "name": "redis-stop-30s-para-rregullimit",
+  "measured_at": "2026-12-24T22:52:31.960Z",
+  "fault": "stop:redis",
+  "load": {
+    "rps": 10,
+    "duration_s": 75,
+    "fault_at_s": 15,
+    "fault_for_s": 30,
+    "recipients": 10
+  },
+  "channel_workers": {
+    "version": "0.5.0",
+    "resilience": {
+      "circuit_breaker": true,
+      "retry_jitter": true,
+      "rate_per_s": 200
+    }
+  },
+  "intake": {
+    "para": {
+      "requests": 151,
+      "ok_pct": 100,
+      "p95_ms": 7,
+      "max_ms": 27
+    },
+    "gjate": {
+      "requests": 300,
+      "ok_pct": 100,
+      "p95_ms": 7,
+      "max_ms": 14
+    },
+    "pas": {
+      "requests": 299,
+      "ok_pct": 100,
+      "p95_ms": 8,
+      "max_ms": 23
+    }
+  },
+  "delivery": {
+    "para": {
+      "email": {
+        "deliveries": 151,
+        "sent": 151,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.5
+      },
+      "sms": {
+        "deliveries": 151,
+        "sent": 151,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.5
+      },
+      "push": {
+        "deliveries": 151,
+        "sent": 151,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.3,
+        "p95_s": 0.5,
+        "max_s": 0.5
+      }
+    },
+    "gjate": {
+      "email": {
+        "deliveries": 300,
+        "sent": 300,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 23.7,
+        "p95_s": 35.8,
+        "max_s": 36.9
+      },
+      "sms": {
+        "deliveries": 300,
+        "sent": 300,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 23.7,
+        "p95_s": 35.8,
+        "max_s": 36.9
+      },
+      "push": {
+        "deliveries": 300,
+        "sent": 300,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 23.7,
+        "p95_s": 35.8,
+        "max_s": 36.9
+      }
+    },
+    "pas": {
+      "email": {
+        "deliveries": 299,
+        "sent": 299,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.4,
+        "p95_s": 9.1,
+        "max_s": 10.2
+      },
+      "sms": {
+        "deliveries": 299,
+        "sent": 299,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.4,
+        "p95_s": 9.1,
+        "max_s": 10.2
+      },
+      "push": {
+        "deliveries": 299,
+        "sent": 299,
+        "dlq": 0,
+        "no_terminal": 0,
+        "within_60s_pct": 100,
+        "p50_s": 0.4,
+        "p95_s": 9.1,
+        "max_s": 10.2
+      }
+    }
+  },
+  "recovery_s": 9.9,
+  "provider": {
+    "duplicates": 0,
+    "failed_calls_total": {
+      "email": 0,
+      "sms": 0,
+      "push": 0
+    },
+    "failed_calls_during_fault": {
+      "email": 0,
+      "sms": 0,
+      "push": 0
+    },
+    "ok_calls": {
+      "email": 750,
+      "sms": 750,
+      "push": 750
+    },
+    "unique_deliveries": 2250
+  },
+  "timeline": [
+    {
+      "at_s": 15.1,
+      "event": "fault_start stop:redis"
+    },
+    {
+      "at_s": 45.3,
+      "event": "fault_end"
+    }
+  ],
+  "note": "Para rregullimit: relay-i i intake-api priste fundin e backoff-it (deri në 8 s) edhe pasi Redis ishte gati."
+}

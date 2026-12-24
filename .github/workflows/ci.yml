@@ -49,11 +49,13 @@ jobs:
           for f in services/*/*.js tools/*/*.js scripts/*.js chaos/*.js tests/contract/*.js; do node --check "$f"; done
           for f in scripts/*.sh scripts/demo/*.sh chaos/*.sh; do bash -n "$f"; done
 
-      - name: Kontrolli i lëndës F1–F3 (pa ✗)
+      - name: Kontrolli i lëndës F1–F5 (pa ✗)
         run: |
           bash kontrolli/check-f1.sh
           bash kontrolli/check-f2.sh
           bash kontrolli/check-f3.sh
+          bash kontrolli/check-f4.sh
+          bash kontrolli/check-f5.sh
 
   # ---------------------------------------------------------------- 2
   build:
@@ -141,7 +143,7 @@ jobs:
           wait
           kind load docker-image --name notif $imgs   # një import i vetëm në nyjë
 
-      - name: Manifestet me imazhet e këtij commit-i (notif/<s>:0.3.0 → ghcr.io/.../<s>:<sha>)
+      - name: Manifestet me imazhet e këtij commit-i (notif/<s>:0.5.0 → ghcr.io/.../<s>:<sha>)
         run: |
           mkdir -p .ci/k8s
           for f in k8s/*.yaml; do

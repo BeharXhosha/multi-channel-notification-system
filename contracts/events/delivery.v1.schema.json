@@ -16,7 +16,8 @@
     "recipient_id": { "type": "string" },
     "type": { "type": "string" },
     "payload": { "type": "object", "required": ["body"] },
-    "redrive": { "type": "boolean" }
+    "redrive": { "type": "boolean" },
+    "retry_of": { "type": "integer", "minimum": 1, "description": "F5: vetëm te riprovimet e planifikuara nga channel-workers (backoff + jitter): tentativa që dështoi. Fushë opsionale, e pajtueshme me konsumuesit e vjetër." }
   },
   "examples": [{
     "event_id": "6f1c2a9e-3b7d-4d2a-9a51-0d3e2b8c4f10:sms",

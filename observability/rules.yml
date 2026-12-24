@@ -1,0 +1,95 @@
+# Rregullat e Prometheus · F5
+# 1) Rregulla regjistrimi për RED (rate, errors, duration) sipas shërbimit.
+# 2) Alarme: secili lidhet me një SLO (docs/slo.md) ose me një rrezik nga F1. "for" = sa duhet të zgjasë
+#    gjendja para se alarmi të ndizet (pending → firing), që një dridhje e shkurtër të mos zgjojë njeri.
+groups:
+  - name: red
+    rules:
+      - record: job:http_requests:rate1m
+        expr: sum by (job) (rate(http_requests_total{route!~"/health|/ready"}[1m]))
+      # "or … * 0": pa asnjë 5xx numëruesi nuk ka seri; pa këtë, raporti do të ishte bosh në vend të 0
+      - record: job:http_errors:ratio1m
+        expr: |
+          (sum by (job) (rate(http_requests_total{status=~"5.."}[1m])) or sum by (job) (rate(http_requests_total[1m])) * 0)
+            / sum by (job) (rate(http_requests_total[1m]))
+      - record: job:http_request_duration_seconds:p95
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{route!~"/health|/ready"}[1m])))
+
+  - name: alarmet
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"intake-api|preference-router|channel-workers|dlq-audit"} == 0
+        for: 15s
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} nuk përgjigjet te /metrics"
+          description: "Prometheus nuk e arrin {{ $labels.job }} prej të paktën 15 s (pod/kontejner i ndalur ose i rrëzuar)."
+
+      - alert: RedisUnreachable
+        expr: min by (job) (redis_connected{job=~"intake-api|preference-router|channel-workers|dlq-audit"}) == 0
+        for: 10s
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} nuk ka lidhje me Redis (brokerin)"
+          description: "Pranimi vazhdon (outbox në Postgres), por fan-out dhe dërgimet janë ndalur. SLO-1 në rrezik."
+
+      - alert: OutboxBacklog
+        expr: max(outbox_oldest_age_seconds) > 10
+        for: 10s
+        labels: { severity: warning }
+        annotations:
+          summary: "Outbox-i ka rreshta të papublikuar prej {{ $value | humanizeDuration }}"
+          description: "Relay-i nuk po publikon në Redis. Çdo njoftim i pranuar tani vonohet; mbi 60 s shkel SLO-1."
+
+      - alert: CircuitBreakerOpen
+        expr: max by (provider) (circuit_breaker_state) == 2
+        for: 5s
+        labels: { severity: warning }
+        annotations:
+          summary: "Breaker-i i ofruesit {{ $labels.provider }} është OPEN"
+          description: "Ofruesi dështon: thirrjet ndalen (fail-fast) dhe riprovimet planifikohen pas gjysmë-hapjes. Kanalet e tjera vazhdojnë."
+
+      - alert: HighErrorRate
+        expr: job:http_errors:ratio1m > 0.05
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | humanizePercentage }} e kërkesave janë 5xx"
+          description: "SLO-3 kërkon disponueshmëri ≥ 99,95 % për POST /v1/notifications."
+
+      - alert: IntakeLatencyP95High
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="intake-api",route="/v1/notifications"}[1m]))) > 0.2
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 i POST /v1/notifications = {{ $value | humanizeDuration }} (> 200 ms, SLO-3)"
+
+      - alert: TerminalSLOBreached
+        expr: |
+          sum(rate(notification_terminal_seconds_bucket{le="60"}[5m])) / sum(rate(notification_terminal_seconds_count[5m])) < 0.999
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Më pak se 99,9 % e dërgimeve arrijnë SENT/DLQ brenda 60 s (SLO-1)"
+
+      - alert: DeliveriesToDLQ
+        expr: sum by (channel, reason) (increase(dlq_events_total[5m])) > 0
+        for: 0s
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanize }} dërgime {{ $labels.channel }} në DLQ ({{ $labels.reason }}) në 5 min e fundit"
+
+      - alert: DuplicateDelivered
+        expr: increase(provider_duplicates_received_total[5m]) > 0
+        for: 0s
+        labels: { severity: critical }
+        annotations:
+          summary: "Marrësi mori një mesazh dy herë (SLO-2 kërkon 0)"
+
+      - alert: StreamBacklog
+        expr: sum by (job, stream) (stream_pending_messages) > 200
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} mesazhe pa XACK te {{ $labels.stream }} ({{ $labels.job }})"

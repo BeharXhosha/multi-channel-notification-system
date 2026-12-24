@@ -27,3 +27,7 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 
 CREATE INDEX IF NOT EXISTS outbox_unpublished ON outbox (created_at) WHERE published_at IS NULL;
+
+-- F5: traceparent (W3C) i kërkesës HTTP që krijoi rreshtin; relay-i e vë në mesazhin e stream-it,
+-- që gjurma në Jaeger të vazhdojë nga POST /v1/notifications deri te dërgimi.
+ALTER TABLE outbox ADD COLUMN IF NOT EXISTS traceparent text;

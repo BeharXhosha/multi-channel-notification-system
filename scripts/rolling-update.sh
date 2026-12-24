@@ -3,7 +3,7 @@
 # Nis scripts/load.js, pas 5 s ndryshon Deployment-in, pret "kubectl rollout status" dhe numëron 2xx / 5xx / gabimet.
 #
 #   bash scripts/rolling-update.sh                          # ndryshon një variabël (RELEASE) te intake-api
-#   bash scripts/rolling-update.sh --mode image --tag 0.3.1 # ndërron imazhin (duhet të jetë ndërtuar/ngarkuar)
+#   bash scripts/rolling-update.sh --mode image --tag 0.5.1 # ndërron imazhin (duhet të jetë ndërtuar/ngarkuar)
 #   bash scripts/rolling-update.sh --deployment all         # të katër shërbimet njëherësh
 #   bash scripts/rolling-update.sh --naive                  # për krahasim: pa readiness, pa preStop, pa drain
 #
@@ -34,7 +34,7 @@ k() { kubectl -n "$NS" "$@"; }
 
 command -v kubectl >/dev/null || { echo "kubectl mungon"; exit 1; }
 curl -fsS -m 3 "$URL/ready" >/dev/null || { echo "$URL/ready nuk përgjigjet: a është nisur cluster-i? (bash scripts/deploy-kind.sh)"; exit 1; }
-[ "$MODE" = image ] && [ -z "$TAG" ] && { echo "--mode image kërkon --tag (p.sh. 0.3.1)"; exit 2; }
+[ "$MODE" = image ] && [ -z "$TAG" ] && { echo "--mode image kërkon --tag (p.sh. 0.5.1)"; exit 2; }
 
 mkdir -p .tmp
 OUT=.tmp/rolling-update-last.json

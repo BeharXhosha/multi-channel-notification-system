@@ -3,6 +3,9 @@
 // Konsumues idempotent: event_id ruhet te processed_events NË TË NJËJTIN transaksion me efektin; XACK vetëm pas COMMIT.
 // Riderdhja bën thirrje sinkrone te channel-workers (timeout 500 ms) që të mos riderdhet diçka tashmë SENT.
 
+// tracing duhet të ngarkohet i pari: auto-instrumentimi arnon http, pg dhe ioredis kur ngarkohen
+const { traceFields, currentTraceparent, shutdownTracing } = require('./tracing');
+const metrics = require('./metrics');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,7 +17,7 @@ const { fetchLedger, LedgerUnavailable } = require('./ledger-client');
 
 const SERVICE = 'dlq-audit';
 // Versioni vjen nga imazhi (Dockerfile: ARG APP_VERSION), që rolling update i një imazhi të ri të duket te /health
-const VERSION = process.env.APP_VERSION || '0.3.0';
+const VERSION = process.env.APP_VERSION || '0.5.0';
 const PORT = Number(process.env.PORT || 8084);
 const DATABASE_URL = process.env.DATABASE_URL || 'postgres://dlq:dlq_dev@localhost:5432/dlq';
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -27,22 +30,44 @@ const startedAt = Date.now();
 
 const stats = { audit_written: 0, dead_written: 0, duplicates_skipped: 0, redriven: 0, db_ready: false };
 
+// ---------- metrikat ----------
+const m = {
+  // SLO-1: koha nga accepted_at deri te SENT ose DLQ, për çdo dërgim (kanal)
+  terminal: metrics.histogram('notification_terminal_seconds', 'Koha nga accepted_at deri në gjendjen përfundimtare (SLO-1)', ['outcome', 'channel']),
+  audit: metrics.counter('audit_events_total', 'Ngjarje auditimi të regjistruara', ['state']),
+  dead: metrics.counter('dlq_events_total', 'Dërgime të ardhura në DLQ', ['channel', 'reason']),
+  duplicates: metrics.counter('duplicate_events_skipped_total', 'Ngjarje të dyfishta të anashkaluara (processed_events)', ['stream']),
+  redrive: metrics.counter('redrive_total', 'Riderdhjet sipas rezultatit', ['result']),
+  depth: metrics.gauge('dlq_depth', 'Dërgime në DLQ ende pa u riderdhur', []),
+};
+metrics.gauge('redis_connected', '1 kur lidhja me Redis është gati', [], (g) => g.set(redis.status === 'ready' ? 1 : 0));
+
+// Çdo rresht logu mban trace_id (dhe span_id) të kërkesës/mesazhit aktual: kërkimi në log → gjurma në Jaeger
 function log(event, fields = {}) {
-  console.log(JSON.stringify({ ts: new Date().toISOString(), service: SERVICE, event, ...fields }));
+  console.log(JSON.stringify({ ts: new Date().toISOString(), service: SERVICE, event, ...traceFields(), ...fields }));
 }
 
-// connectionTimeoutMillis: pa të, një kërkesë pret pafundësisht kur Postgres nuk arrihet
-const pool = new Pool({ connectionString: DATABASE_URL, max: 10, connectionTimeoutMillis: 3000 });
+// connectionTimeoutMillis: pa të, një kërkesë pret pafundësisht kur Postgres nuk arrihet.
+// statement_timeout/query_timeout (F5): edhe një pyetje që ngec ka kufi.
+const pool = new Pool({ connectionString: DATABASE_URL, max: 10, connectionTimeoutMillis: 3000, statement_timeout: 5000, query_timeout: 6000 });
 pool.on('error', (err) => log('db_pool_error', { error: err.message }));
 // Edhe lidhja që është "e marrë hua" (pool.connect, në mes të një transaksioni) lëshon 'error' kur Postgres ndalet.
 // Pa këtë dëgjues Node e rrëzon procesin ("Unhandled 'error' event"); me të, kërkesa dështon dhe procesi vazhdon.
 pool.on('connect', (client) => client.on('error', (err) => log('db_client_error', { error: err.message })));
-const redis = new Redis(REDIS_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
+// commandTimeout: një Redis që ngec (jo që bie) nuk na bllokon. Rilidhja: backoff me jitter, tavan 2 s.
+const redis = new Redis(REDIS_URL, {
+  enableOfflineQueue: false,
+  maxRetriesPerRequest: 1,
+  commandTimeout: 2000,
+  retryStrategy: (times) => Math.round(Math.min(2000, 50 * 2 ** times) * (0.5 + Math.random() / 2)),
+});
 redis.on('error', (err) => log('redis_error', { error: err.message }));
 
+// x-trace-id: klienti (ose Konsola) e merr ID-në e gjurmës dhe e gjen kërkesën në Jaeger dhe në log
 function send(res, status, body, type = 'application/json') {
   const data = JSON.stringify(body);
-  res.writeHead(status, { 'content-type': type, 'content-length': Buffer.byteLength(data) });
+  const { trace_id: traceId } = traceFields();
+  res.writeHead(status, { 'content-type': type, 'content-length': Buffer.byteLength(data), ...(traceId ? { 'x-trace-id': traceId } : {}) });
   res.end(data);
 }
 
@@ -62,6 +87,7 @@ async function onEvent(evt, msg) {
       // 0 rreshta = dublikatë: asnjë efekt, vetëm ack
       await client.query('ROLLBACK');
       stats.duplicates_skipped++;
+      m.duplicates.inc({ stream: msg.stream });
       log('duplicate_skipped', { stream: msg.stream, event_id: evt.event_id });
       return;
     }
@@ -81,7 +107,24 @@ async function onEvent(evt, msg) {
         [evt.event_id, evt.notification_id, evt.delivery_id || null, evt.state, evt.detail || null, evt.occurred_at]);
       stats.audit_written++;
     }
+    // SLO-1: sa zgjati nga accepted_at (rreshti ACCEPTED i auditimit) deri te SENT/DEAD i këtij dërgimi
+    let acceptedAt = null;
+    if (evt.state === 'SENT' || msg.stream === 'delivery.dead') {
+      const acc = await client.query(
+        `SELECT occurred_at FROM audit_log WHERE notification_id = $1 AND state = 'ACCEPTED' LIMIT 1`, [evt.notification_id]);
+      acceptedAt = acc.rows[0] ? new Date(acc.rows[0].occurred_at).getTime() : null;
+    }
     await client.query('COMMIT');
+    const channel = String(evt.delivery_id || '').split(':')[1] || evt.channel || 'none';
+    if (msg.stream === 'delivery.dead') {
+      m.dead.inc({ channel, reason: evt.reason || 'max_attempts' });
+      if (acceptedAt) m.terminal.observe({ outcome: 'dlq', channel }, Math.max(0, (new Date(evt.occurred_at).getTime() - acceptedAt) / 1000));
+    } else {
+      m.audit.inc({ state: evt.state || 'unknown' });
+      if (evt.state === 'SENT' && acceptedAt) {
+        m.terminal.observe({ outcome: 'sent', channel }, Math.max(0, (new Date(evt.occurred_at).getTime() - acceptedAt) / 1000));
+      }
+    }
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;
@@ -122,7 +165,8 @@ async function redrive(deliveryId) {
     payload: dl.payload,
     redrive: true,
   };
-  await redis.xadd(`delivery.${dl.channel}`, 'MAXLEN', '~', STREAM_MAXLEN, '*', 'event_id', evt.event_id, 'data', JSON.stringify(evt));
+  await redis.xadd(`delivery.${dl.channel}`, 'MAXLEN', '~', STREAM_MAXLEN, '*', 'event_id', evt.event_id, 'data', JSON.stringify(evt),
+    'traceparent', currentTraceparent() || '');
   await pool.query('UPDATE dead_letters SET redriven_at = now(), redrive_count = $2 WHERE delivery_id = $1', [deliveryId, n]);
   stats.redriven++;
   log('redriven', { delivery_id: deliveryId, ledger_state: entry ? entry.state : 'none' });
@@ -150,12 +194,18 @@ async function refreshDlqDepth() {
   if (!stats.db_ready) return;
   const { rows } = await pool.query('SELECT count(*)::int AS n FROM dead_letters WHERE redriven_at IS NULL');
   dlqDepth = rows[0].n;
+  m.depth.set(rows[0].n);
 }
 
 const lifecycle = createLifecycle({ pool, log, isMigrated: () => stats.db_ready, probes: [refreshDlqDepth] });
 
 // ---------- HTTP ----------
-const server = http.createServer(async (req, res) => {
+const ROUTES = [
+  [/^\/health$/, '/health'], [/^\/ready$/, '/ready'], [/^\/v1\/dlq$/, '/v1/dlq'],
+  [/^\/v1\/dlq\/[^/]+\/redrive$/, '/v1/dlq/:delivery_id/redrive'],
+  [/^\/v1\/audit\/notifications\/[^/]+$/, '/v1/audit/notifications/:notification_id'],
+];
+const server = http.createServer(metrics.instrumentHttp(ROUTES, async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
   if (req.method === 'GET' && url.pathname === '/health') {
@@ -195,6 +245,7 @@ const server = http.createServer(async (req, res) => {
     const rd = url.pathname.match(/^\/v1\/dlq\/([^/]+)\/redrive$/);
     if (req.method === 'POST' && rd) {
       const r = await redrive(decodeURIComponent(rd[1]));
+      m.redrive.inc({ result: String(r.status) });
       if (r.status === 202) return send(res, 202, r.body);
       const titles = { 404: 'Not Found', 409: 'Conflict', 503: 'Service Unavailable' };
       return problem(res, r.status, titles[r.status], r.detail);
@@ -216,7 +267,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   return problem(res, 404, 'Not Found', `${req.method} ${url.pathname}`);
-});
+}));
 
 server.listen(PORT, () => log('listening', { port: PORT }));
 const consumer = startConsumer({
@@ -226,5 +277,5 @@ migrate();
 
 lifecycle.attach(server, {
   beforeClose: [() => consumer.stop()], // mesazhi në punë mbaron; të tjerët i merr pod-i tjetër (XAUTOCLAIM)
-  afterClose: [() => pool.end(), () => redis.quit()],
+  afterClose: [() => pool.end(), () => redis.quit(), () => shutdownTracing()],
 });

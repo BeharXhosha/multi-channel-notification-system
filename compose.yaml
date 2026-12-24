@@ -1,5 +1,6 @@
-# Njoftimet multi-kanal · F2–F3
+# Njoftimet multi-kanal · F2–F5
 # Nisja: docker compose up --build -d --wait
+# F5: Prometheus (:9090, alarmet), Grafana (:3000, dashboard-i RED), Jaeger (:16686, gjurmët; OTLP :4318).
 # Fjalëkalimet këtu janë vetëm për zhvillim lokal; nuk përdoren askund tjetër.
 # Imazhet marrin emrin notif/<shërbimi>:<versioni>: të njëjtat imazhe i ngarkon scripts/deploy-kind.sh në Kubernetes.
 
@@ -9,6 +10,11 @@ x-node-healthcheck: &node-healthcheck
   timeout: 2s
   retries: 30
   start_period: 5s
+
+# OpenTelemetry (F5, ADR-011): span-et dërgohen me OTLP/HTTP te Jaeger. Pa këtë variabël nuk eksportohen
+# (trace_id prapë del në loge). Jaeger poshtë = gjurmë të humbura, shërbimet vazhdojnë normalisht.
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
 
 services:
   redis:
@@ -38,7 +44,7 @@ services:
 
   fake-provider:
     build: ./tools/fake-provider
-    image: notif/fake-provider:${NOTIF_VERSION:-0.3.0}
+    image: notif/fake-provider:${NOTIF_VERSION:-0.5.0}
     healthcheck:
       <<: *node-healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -51,12 +57,13 @@ services:
     build:
       context: ./services/intake-api
       args:
-        APP_VERSION: ${NOTIF_VERSION:-0.3.0}
-    image: notif/intake-api:${NOTIF_VERSION:-0.3.0}
+        APP_VERSION: ${NOTIF_VERSION:-0.5.0}
+    image: notif/intake-api:${NOTIF_VERSION:-0.5.0}
     healthcheck:
       <<: *node-healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
+      <<: *otel-env
       PORT: "8081"
       DATABASE_URL: postgres://intake:intake_dev@postgres:5432/intake
       REDIS_URL: redis://redis:6379
@@ -70,12 +77,13 @@ services:
     build:
       context: ./services/preference-router
       args:
-        APP_VERSION: ${NOTIF_VERSION:-0.3.0}
-    image: notif/preference-router:${NOTIF_VERSION:-0.3.0}
+        APP_VERSION: ${NOTIF_VERSION:-0.5.0}
+    image: notif/preference-router:${NOTIF_VERSION:-0.5.0}
     healthcheck:
       <<: *node-healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
+      <<: *otel-env
       PORT: "8082"
       DATABASE_URL: postgres://router:router_dev@postgres:5432/router
       REDIS_URL: redis://redis:6379
@@ -89,18 +97,22 @@ services:
     build:
       context: ./services/channel-workers
       args:
-        APP_VERSION: ${NOTIF_VERSION:-0.3.0}
-    image: notif/channel-workers:${NOTIF_VERSION:-0.3.0}
+        APP_VERSION: ${NOTIF_VERSION:-0.5.0}
+    image: notif/channel-workers:${NOTIF_VERSION:-0.5.0}
     healthcheck:
       <<: *node-healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8083/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
+      <<: *otel-env
       PORT: "8083"
       DATABASE_URL: postgres://workers:workers_dev@postgres:5432/workers
       REDIS_URL: redis://redis:6379
       PROVIDER_URL: http://fake-provider:8090
       # "off" vetëm për matjen "para idempotencës" te chaos/redeliver.sh
       LEDGER_DEDUP: ${LEDGER_DEDUP:-on}
+      # "off" vetëm për matjen "para" te docs/chaos (si F4: pa breaker, riprovim fiks 5 s pa jitter)
+      CIRCUIT_BREAKER: ${CIRCUIT_BREAKER:-on}
+      RETRY_JITTER: ${RETRY_JITTER:-on}
     ports:
       - "8083:8083"
     depends_on:
@@ -112,12 +124,13 @@ services:
     build:
       context: ./services/dlq-audit
       args:
-        APP_VERSION: ${NOTIF_VERSION:-0.3.0}
-    image: notif/dlq-audit:${NOTIF_VERSION:-0.3.0}
+        APP_VERSION: ${NOTIF_VERSION:-0.5.0}
+    image: notif/dlq-audit:${NOTIF_VERSION:-0.5.0}
     healthcheck:
       <<: *node-healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8084/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     environment:
+      <<: *otel-env
       PORT: "8084"
       DATABASE_URL: postgres://dlq:dlq_dev@postgres:5432/dlq
       REDIS_URL: redis://redis:6379
@@ -127,6 +140,55 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+
+  # ---------- observabiliteti (F5) ----------
+  jaeger:
+    # all-in-one: merr OTLP (4318) dhe shfaq gjurmët (16686). Ruajtje në memorie: humbin kur ndalet.
+    image: jaegertracing/jaeger:2.20.0
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+
+  prometheus:
+    image: prom/prometheus:v3.14.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/rules.yml:/etc/prometheus/rules.yml:ro
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+
+  grafana:
+    image: grafana/grafana:12.4.1
+    environment:
+      # Vetëm lokalisht: hyrje pa fjalëkalim, që dashboard-i të hapet menjëherë në demo
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/red.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      prometheus: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 3s
+      timeout: 2s
+      retries: 40
 
 volumes:
   redis-data:

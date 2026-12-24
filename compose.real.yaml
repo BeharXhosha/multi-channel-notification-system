@@ -4,7 +4,7 @@
 services:
   real-provider:
     build: ./tools/real-provider
-    image: notif/real-provider:${NOTIF_VERSION:-0.3.0}
+    image: notif/real-provider:${NOTIF_VERSION:-0.5.0}
     env_file:
       - path: .env
         required: false   # "npm run stop" punon edhe pa .env

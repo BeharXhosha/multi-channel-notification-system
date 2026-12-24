@@ -176,6 +176,27 @@ Rolling update: `maxUnavailable: 0`, `maxSurge: 1`, `minReadySeconds: 3`, `preSt
 
 Çdo detyrë mban `deadline_at = accepted_at + 55 s`. Vonesa bazë: 1, 2, 4, 8, 16 s me *full jitter*. Riprovim planifikohet vetëm nëse `now + vonesë + 3 s ≤ deadline_at`; përndryshe shkon në DLQ. Gjendje përfundimtare garantohet brenda ≤ 58 s nga dizajni.
 
+Që nga F5 kjo është e implementuar: riprovimet ruhen në ZSET-in `delivery.retry` (Redis) me kohën e radhës dhe kthehen në stream
+me një skript Lua atomik; `delivery_ledger.next_attempt_at` dhe compare-and-set mbi `attempt` garantojnë që vetëm një kopje e merr
+riprovimin. Circuit breaker-i (5 dështime radhazi ose ≥ 50 % në 10 s → OPEN 15 s → HALF_OPEN me 3 prova) dhe rate limit-i
+(200/s) janë **për ofrues dhe për pod**. Çdo stream ka ciklin dhe lidhjen e vet Redis (bulkhead), që një ofrues i ngecur të mos
+bllokojë kanalet e tjera. Matjet: [`docs/chaos/`](chaos/).
+
+## Observabiliteti (F5)
+
+```
+4 shërbimet ──/metrics──► Prometheus (alarme) ──► Grafana (paneli RED)
+     │
+     └──OTLP/HTTP (traceparent në HTTP dhe në Redis Streams)──► Jaeger
+```
+
+- Çdo shërbim ekspozon `GET /metrics` (format Prometheus) dhe dërgon gjurmë OpenTelemetry. `traceparent` ruhet në outbox dhe si
+  fushë në çdo mesazh stream-i, kështu që një njoftim jep **një gjurmë nëpër 4 shërbime**.
+- Çdo rresht logu ka `trace_id` dhe `span_id`; asnjë email, numër ose token.
+- Prometheus, Grafana dhe Jaeger janë mjete, jo shërbime të sistemit: nuk zotërojnë të dhëna të domenit, dhe sistemi punon edhe pa to
+  (eksporti i gjurmëve ka timeout 2 s dhe radhë të kufizuar). Pronësia e të dhënave më sipër nuk ndryshon.
+- Vendimi: [ADR-011](adr/011-observabiliteti-opentelemetry.md) · udhëzuesi: [`docs/observability.md`](observability.md)
+
 ---
 
 ## Kontratat mes shërbimeve (stream events)
